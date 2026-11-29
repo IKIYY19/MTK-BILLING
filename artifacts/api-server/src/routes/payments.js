@@ -208,9 +208,16 @@ router.use((req, res, next) => {
   return requirePermission(permission)(req, res, next);
 });
 
-async function getCustomerAndInvoice(customerId, invoiceId) {
+async function getCustomerAndInvoice(customerId, invoiceId, accountNumber = null) {
   const invoice = invoiceId ? await billing.getInvoiceById(invoiceId) : null;
-  const resolvedCustomerId = customerId || invoice?.customer_id || null;
+  let resolvedCustomerId = customerId || invoice?.customer_id || null;
+  if (!resolvedCustomerId && accountNumber && global.db) {
+    const found = await global.db.query(
+      `SELECT id FROM customers WHERE UPPER(TRIM(account_number)) = UPPER(TRIM($1)) LIMIT 1`,
+      [accountNumber],
+    );
+    resolvedCustomerId = found.rows[0]?.id || null;
+  }
   const customer = resolvedCustomerId ? await billing.getCustomerById(resolvedCustomerId) : null;
   return {
     customer,
@@ -657,8 +664,8 @@ router.post('/mpesa/stk/check', async (req, res) => {
 // ═══════════════════════════════════════
 router.post('/mpesa/paybill/confirm', adminOnly, async (req, res) => {
   try {
-    const { phone, receipt, amount, invoice_id, customer_id } = req.body;
-    const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id);
+    const { phone, receipt, amount, invoice_id, customer_id, account_number } = req.body;
+    const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id, account_number);
 
     const payment = await billing.createPayment({
       invoice_id,
@@ -689,7 +696,7 @@ router.post('/mpesa/paybill/confirm', adminOnly, async (req, res) => {
 router.post('/bank-paybill/confirm', adminOnly, async (req, res) => {
   try {
     const { bank_name, paybill, account_number, receipt, amount, invoice_id, customer_id } = req.body;
-    const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id);
+    const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id, account_number);
 
     const payment = await billing.createPayment({
       invoice_id,

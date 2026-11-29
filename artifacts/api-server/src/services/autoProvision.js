@@ -23,10 +23,27 @@ async function autoProvisionOnPayment(payment) {
     if (!customer) return null;
 
     const subscriptions = await billing.listSubscriptions();
-    const customerSubs = subscriptions.filter(s => s.customer_id === payment.customer_id && s.status === "active");
+    const customerSubs = subscriptions.filter(s => s.customer_id === payment.customer_id);
+
+    // A pending subscription belongs to a client who signed up but has not
+    // been authorised yet. A payment that covers the plan price activates it.
+    for (const sub of customerSubs) {
+      if (sub.status !== 'pending' || sub.auto_provision === false) continue;
+      const plan = sub.plan || (sub.plan_id ? await billing.getPlanById(sub.plan_id) : null);
+      const price = Number(plan?.price || 0);
+      if (price > 0 && Number(payment.amount || 0) < price) continue;
+      const activatedAt = new Date().toISOString();
+      const endDate = require('./validity').endDate(plan || {}, activatedAt) || null;
+      await billing.updateSubscription(sub.id, {
+        status: 'active',
+        activated_at: activatedAt,
+        end_date: endDate,
+      });
+      sub.status = 'active';
+    }
 
     let provisioned = 0;
-    for (const sub of customerSubs) {
+    for (const sub of customerSubs.filter(s => s.status === 'active')) {
       if (sub.auto_provision === false) continue;
       if (sub.pppoe_username && sub.pppoe_password) continue;
 

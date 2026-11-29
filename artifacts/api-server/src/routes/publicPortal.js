@@ -327,11 +327,18 @@ router.post("/confirm-payment", async (req, res) => {
       });
     }
 
+    const verifiedPayment = await billing.getPaymentById(payment.rows[0].id);
+    const autoProvision = require("../services/autoProvision");
+    await autoProvision.autoProvisionOnPayment({
+      ...verifiedPayment,
+      customer_id: verifiedPayment?.customer_id || invoice.customer_id,
+    }).catch((error) => console.error("Auto-provision failed:", error.message));
+
     if (invoice.status !== "paid") {
       await billing.updateInvoice(invoice_id, { status: "paid" });
     }
 
-    const sub = invoice.subscription_id
+    let sub = invoice.subscription_id
       ? await billing.getSubscriptionById(invoice.subscription_id)
       : null;
     if (sub && sub.status !== "active") {

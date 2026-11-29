@@ -12,6 +12,8 @@ const alertSystem = require('../services/alertSystem');
 const autoProvision = require('../services/autoProvision');
 
 const router = express.Router();
+const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
+const C2B_TENANT_ID = process.env.MPESA_C2B_TENANT_ID || DEFAULT_TENANT_ID;
 
 // Safaricom sends no auth headers, so the callback URL must carry a shared
 // secret (e.g. https://host/api/payments/mpesa/c2b/confirm?key=<secret>).
@@ -81,21 +83,40 @@ router.post('/confirm', requireSecret, async (req, res) => {
       if (dup.rows.length > 0) return;
     }
 
-    // Match to a customer: invoice number first, then phone
+    // Match to a customer: invoice number, account number, then phone
     let invoice  = null;
     let customer = null;
 
     if (ref && global.db) {
       const inv = await global.db.query(
-        `SELECT i.*, c.id AS cid, c.name AS cname, c.phone AS cphone
+        `SELECT i.*, c.id AS cid, c.name AS cname, c.phone AS cphone, c.tenant_id AS ctenant
          FROM invoices i JOIN customers c ON c.id = i.customer_id
-         WHERE i.invoice_number = $1 LIMIT 1`,
-        [ref]
+         WHERE UPPER(i.invoice_number) = UPPER($1)
+           AND (i.tenant_id = $2 OR i.tenant_id IS NULL) LIMIT 1`,
+        [ref, C2B_TENANT_ID]
       );
       if (inv.rows.length > 0) {
         const row = inv.rows[0];
         invoice  = row;
-        customer = { id: row.cid, name: row.cname, phone: row.cphone || phone };
+        customer = { id: row.cid, name: row.cname, phone: row.cphone || phone, tenant_id: row.ctenant };
+      }
+    }
+
+    if (!customer && ref && global.db) {
+      const cust = await global.db.query(
+        `SELECT * FROM customers
+         WHERE UPPER(TRIM(account_number)) = UPPER(TRIM($1))
+           AND (tenant_id = $2 OR tenant_id IS NULL) LIMIT 1`,
+        [ref, C2B_TENANT_ID]
+      );
+      if (cust.rows.length > 0) {
+        customer = cust.rows[0];
+        const inv = await global.db.query(
+          `SELECT * FROM invoices WHERE customer_id = $1 AND status IN ('pending','partial')
+           ORDER BY due_date ASC LIMIT 1`,
+          [customer.id]
+        );
+        invoice = inv.rows[0] || null;
       }
     }
 
@@ -103,8 +124,9 @@ router.post('/confirm', requireSecret, async (req, res) => {
       const intl   = phone.startsWith('254') ? phone : '254' + (phone.startsWith('0') ? phone.slice(1) : phone);
       const local  = '0' + intl.slice(3);
       const cust   = await global.db.query(
-        'SELECT * FROM customers WHERE phone IN ($1,$2,$3) LIMIT 1',
-        [phone, intl, local]
+        `SELECT * FROM customers WHERE phone IN ($1,$2,$3)
+           AND (tenant_id = $4 OR tenant_id IS NULL) LIMIT 1`,
+        [phone, intl, local, C2B_TENANT_ID]
       );
       if (cust.rows.length > 0) {
         customer = cust.rows[0];
@@ -129,6 +151,7 @@ router.post('/confirm', requireSecret, async (req, res) => {
       method:         'mpesa_paybill',
       reference:      TransID,
       receipt_number: TransID,
+      tenant_id: customer.tenant_id || C2B_TENANT_ID,
       notes: `M-Pesa C2B${senderName ? ' - ' + senderName : ''}${phone ? ' (' + phone + ')' : ''}`,
     });
 

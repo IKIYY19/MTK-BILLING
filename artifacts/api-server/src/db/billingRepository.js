@@ -672,8 +672,8 @@ const payments = {
     const receiptNumber = await this.generateReceiptNumber();
 
     const result = await db.query(
-      `INSERT INTO payments (id, invoice_id, customer_id, amount, method, reference, receipt_number, gateway_transaction_id, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+      `INSERT INTO payments (id, invoice_id, customer_id, amount, method, reference, receipt_number, gateway_transaction_id, notes, tenant_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
       [
         id,
         data.invoice_id,
@@ -684,6 +684,7 @@ const payments = {
         receiptNumber,
         data.gateway_transaction_id || null,
         data.notes || "",
+        data.tenant_id || null,
       ],
     );
 
