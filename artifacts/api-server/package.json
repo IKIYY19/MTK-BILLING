@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node src/index.js",
     "start": "node src/index.js",
+    "test": "node --test",
     "typecheck": "echo 'No typecheck for CJS server'"
   },
   "dependencies": {
