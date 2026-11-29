@@ -12,6 +12,27 @@ function db() {
   return global.db || require("../db/memory");
 }
 
+const PRESENCE_TIMEOUT_MS = 5000;
+
+function withPresenceTimeout(promise) {
+  return new Promise((resolve) => {
+    const fallback = () => ({
+      online: {},
+      pppoe: [],
+      hotspot: [],
+      total: 0,
+      errors: [{ error: "Router presence check timed out" }],
+      timed_out: true,
+    });
+    const timer = setTimeout(() => resolve(fallback()), PRESENCE_TIMEOUT_MS);
+    timer.unref?.();
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      () => { clearTimeout(timer); resolve(fallback()); },
+    );
+  });
+}
+
 function parseUptime(value) {
   const text = String(value || "").trim();
   let seconds = 0;
@@ -26,7 +47,7 @@ function parseUptime(value) {
   return seconds;
 }
 
-async function getOnlineStatus(connectionId = null) {
+async function collectOnlineStatus(connectionId = null) {
   let connections = [];
   if (connectionId) {
     const result = await db().query(
@@ -37,7 +58,7 @@ async function getOnlineStatus(connectionId = null) {
     const result = await db().query(
       "SELECT * FROM mikrotik_connections ORDER BY name ASC",
     );
-    connections = result.rows;
+    connections = result.rows.filter((connection) => connection.is_online !== false);
   }
 
   const subscriptions = await billingData.listSubscriptions();
@@ -123,6 +144,10 @@ async function getOnlineStatus(connectionId = null) {
     hotspot_count: hotspot.length,
     errors,
   };
+}
+
+async function getOnlineStatus(connectionId = null) {
+  return withPresenceTimeout(collectOnlineStatus(connectionId));
 }
 
 const STALE_SECONDS = 15 * 60;
