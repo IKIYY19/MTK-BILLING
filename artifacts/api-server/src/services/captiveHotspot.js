@@ -884,6 +884,18 @@ async function removeHotspotCookie(session) {
 }
 
 const EXPIRED_HOTSPOT_LIST = "billing-expired-hotspot";
+// Android only re-checks a network it already validated when its data-stall
+// detector fires (5 consecutive DNS timeouts inside 30s). This list holds
+// clients whose DNS is dropped for a short burst at expiry. The RouterOS
+// address-list timeout removes the entry again so the captive probe can
+// resolve its hostname on the retry and see the portal redirect.
+const DNS_STALL_LIST = "billing-dns-stall";
+// Long enough for Android's resolver to hit five consecutive timeouts (it
+// retries roughly every 1s/2s/4s/8s/16s) and fire the data-stall detector,
+// then short enough that the next validation retry resolves and sees the
+// portal. Re-bursting only when the client is active avoids pinning DNS off.
+const DNS_STALL_TIMEOUT = "45s";
+const DNS_STALL_COOLDOWN_MS = 3 * 60 * 1000;
 const PORTAL_HOST_LIST = "billing-portal-hosts";
 const CAPTIVE_PROBE_COMMENT = "billing-captive-probe";
 const HOTSPOT_DNS_COMMENT = "billing-hotspot-unauth-dns";
@@ -925,17 +937,40 @@ async function blockExpiredClient(session) {
     comment: `expired-hotspot:${session.id}`,
     timeout: "1d",
   });
+  // Kick Android into revalidating this network. The entry expires on its own
+  // after DNS_STALL_TIMEOUT so DNS (and therefore the captive probe) recovers.
+  await removeAddressListEntries(
+    session.router_id,
+    DNS_STALL_LIST,
+    (entry) => entry.address === session.client_ip ||
+      entry.comment === `dns-stall:${session.id}`,
+  );
+  await manager.executeCommand(session.router_id, "/ip/firewall/address-list/add", {
+    address: session.client_ip,
+    list: DNS_STALL_LIST,
+    comment: `dns-stall:${session.id}`,
+    timeout: DNS_STALL_TIMEOUT,
+  });
   return true;
 }
 
 async function unblockHotspotClient(session) {
   if (!session.client_ip && !session.mac_address) {return 0;}
-  return removeAddressListEntries(
+  const expired = await removeAddressListEntries(
     session.router_id,
     EXPIRED_HOTSPOT_LIST,
     (entry) => entry.comment === `expired-hotspot:${session.id}` ||
       (session.client_ip && entry.address === session.client_ip),
   );
+  const stalled = session.client_ip
+    ? await removeAddressListEntries(
+      session.router_id,
+      DNS_STALL_LIST,
+      (entry) => entry.comment === `dns-stall:${session.id}` ||
+        entry.address === session.client_ip,
+    )
+    : 0;
+  return expired + stalled;
 }
 
 async function forceClientOffline(session) {
@@ -1067,6 +1102,24 @@ const EXPIRED_RULE_SPECS = [
   {
     comment: "billing-expired-block-in",
     params: { chain: "forward", action: "reject", "dst-address-list": EXPIRED_HOTSPOT_LIST },
+  },
+  // Android only re-runs captive-portal validation when it notices a network
+  // failure, so the client is put in the short-lived DNS stall list at expiry.
+  // Dropping DNS makes Android's data-stall detector revalidate; the list entry
+  // then expires so the retry's DNS lookup works and the probe sees the portal.
+  {
+    comment: "billing-expired-dns-input-udp",
+    params: {
+      chain: "input", action: "drop", protocol: "udp",
+      "dst-port": "53,64872", "src-address-list": DNS_STALL_LIST,
+    },
+  },
+  {
+    comment: "billing-expired-dns-input-tcp",
+    params: {
+      chain: "input", action: "drop", protocol: "tcp",
+      "dst-port": "53,64872", "src-address-list": DNS_STALL_LIST,
+    },
   },
 ];
 
@@ -1343,10 +1396,22 @@ async function ensureExpiredClientRules(routerId) {
   const ownedComments = new Set(EXPIRED_RULE_SPECS.map((spec) => spec.comment));
   const jumpComments = new Set(UNAUTH_JUMP_COMMENTS.map((spec) => spec.comment));
   const expected = EXPIRED_RULE_SPECS.map((spec) => spec.comment);
+  const ruleFields =
+    ".id,chain,action,protocol,dst-port,src-address-list,dst-address-list,comment";
   let rules = await manager
-    .print(routerId, "/ip/firewall/filter", ".id,chain,action,comment")
+    .print(routerId, "/ip/firewall/filter", ruleFields)
     .catch(() => []);
-  const current = rules.filter((rule) => ownedComments.has(rule.comment)).map((rule) => rule.comment);
+  const currentRows = rules.filter((rule) => ownedComments.has(rule.comment));
+  const current = currentRows.map((rule) => rule.comment);
+  // The DNS-stall rules changed the address-list they match, so recreate the
+  // owned rules whenever a live rule no longer carries the expected params.
+  const paramsMatch = EXPIRED_RULE_SPECS.every((spec) => {
+    const row = currentRows.find((rule) => rule.comment === spec.comment);
+    if (!row) {return false;}
+    return Object.entries(spec.params).every(
+      ([key, value]) => String(row[key] ?? "") === String(value),
+    );
+  });
   const jumpIndexes = rules
     .map((rule, index) => jumpComments.has(rule.comment) ? index : -1)
     .filter((index) => index >= 0);
@@ -1356,7 +1421,7 @@ async function ensureExpiredClientRules(routerId) {
   const jumpsFirst = jumpIndexes.length === jumpComments.size &&
     expiredIndexes.length === expected.length &&
     Math.max(...jumpIndexes) < Math.min(...expiredIndexes);
-  const ordered = jumpsFirst && current.length === expected.length &&
+  const ordered = jumpsFirst && current.length === expected.length && paramsMatch &&
     expected.every((comment, index) => current[index] === comment);
   if (ordered) {return false;}
 
@@ -2073,6 +2138,65 @@ async function reconcileStaleExpirations() {
   );
 }
 
+// Android only revalidates a network it has already validated when its
+// data-stall detector fires, so an expired client needs a short DNS outage to
+// notice the loss of access. Bursts only start while the client is actually
+// sending traffic: an idle phone would never see them, and leaving DNS off
+// permanently would stop the captive probe from resolving its own hostname.
+const dnsStallBursts = new Map();
+
+async function refreshExpiredClientStalls() {
+  const manager = require("./routerConnectionManager");
+  const result = await database().query(
+    `SELECT id, router_id, client_ip
+       FROM captive_hotspot_sessions
+      WHERE status IN ('expired', 'expiration_pending', 'expiration_cleanup_failed')
+        AND client_ip IS NOT NULL
+        AND expires_at > CURRENT_TIMESTAMP - INTERVAL '24 hours'`,
+  );
+  const byRouter = new Map();
+  for (const session of result.rows) {
+    if (!IS_IPV4.test(session.client_ip)) {continue;}
+    if (!byRouter.has(session.router_id)) {byRouter.set(session.router_id, []);}
+    byRouter.get(session.router_id).push(session);
+  }
+  const now = Date.now();
+  for (const [routerId, sessions] of byRouter) {
+    const connections = await manager
+      .print(routerId, "/ip/firewall/connection", ".id,src-address")
+      .catch(() => []);
+    const active = new Set(
+      connections.map((row) => String(row["src-address"] || "").split(":")[0]),
+    );
+    for (const session of sessions) {
+      if (!active.has(session.client_ip)) {continue;}
+      const last = dnsStallBursts.get(session.id) || 0;
+      if (now - last < DNS_STALL_COOLDOWN_MS) {continue;}
+      try {
+        await removeAddressListEntries(
+          routerId,
+          DNS_STALL_LIST,
+          (entry) => entry.comment === `dns-stall:${session.id}` ||
+            entry.address === session.client_ip,
+        );
+        await manager.executeCommand(routerId, "/ip/firewall/address-list/add", {
+          address: session.client_ip,
+          list: DNS_STALL_LIST,
+          comment: `dns-stall:${session.id}`,
+          timeout: DNS_STALL_TIMEOUT,
+        });
+        dnsStallBursts.set(session.id, now);
+      } catch (error) {
+        logger.warn("Could not start hotspot DNS stall burst", {
+          sessionId: session.id,
+          routerId,
+          error: error.message,
+        });
+      }
+    }
+  }
+}
+
 function startExpiryWorker() {
   ensureHotspotEnforcement().catch((error) => {
     logger.error("Hotspot firewall enforcement setup failed", {
@@ -2085,13 +2209,32 @@ function startExpiryWorker() {
     });
   });
   const timer = setInterval(() => {
-    expireHotspotSessions().catch((error) => {
-      logger.error("Captive hotspot expiry worker failed", {
+    expireHotspotSessions()
+      .catch((error) => {
+        logger.error("Captive hotspot expiry worker failed", {
+          error: error.message,
+        });
+      })
+      .finally(() => {
+        refreshExpiredClientStalls().catch((error) => {
+          logger.error("Hotspot DNS stall refresh failed", {
+            error: error.message,
+          });
+        });
+      });
+  }, 30000);
+  timer.unref();
+  // Re-apply enforcement periodically. A restart while the router is offline
+  // would otherwise leave stale rules (for example DNS scoped to the wrong
+  // address-list) until the next manual action.
+  const enforcementTimer = setInterval(() => {
+    ensureHotspotEnforcement().catch((error) => {
+      logger.warn("Periodic hotspot enforcement failed", {
         error: error.message,
       });
     });
-  }, 30000);
-  timer.unref();
+  }, 5 * 60 * 1000);
+  enforcementTimer.unref();
   return timer;
 }
 
@@ -2130,6 +2273,7 @@ module.exports = {
   listEvents,
   expireHotspotSessions,
   startExpiryWorker,
+  refreshExpiredClientStalls,
   clearClientConnections,
   removeHotspotHost,
   removeHotspotCookie,
