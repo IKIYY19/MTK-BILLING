@@ -11,20 +11,29 @@ const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 router.get("/hotspot-plans", async (req, res) => {
   try {
     const db = getDb();
+    const requestedTenantId = req.tenantId || DEFAULT_TENANT_ID;
     let routerId = String(req.query.router_id || "");
     let routerName = "";
-    let tenantId = DEFAULT_TENANT_ID;
+    let tenantId = requestedTenantId;
     if (routerId) {
-      const found = await db.query("SELECT id, name, tenant_id FROM mikrotik_connections WHERE id = $1", [routerId]);
+      const found = await db.query(
+        `SELECT id, name, tenant_id FROM mikrotik_connections
+         WHERE id = $1 AND (tenant_id = $2 OR tenant_id IS NULL)`,
+        [routerId, requestedTenantId],
+      );
       if (found.rows.length === 0) {return res.status(404).json({ error: "Router not found" });}
       routerName = found.rows[0].name;
-      tenantId = found.rows[0].tenant_id || DEFAULT_TENANT_ID;
+      tenantId = found.rows[0].tenant_id || requestedTenantId;
     } else {
-      const found = await db.query("SELECT id, name, tenant_id FROM mikrotik_connections ORDER BY name LIMIT 1");
+      const found = await db.query(
+        `SELECT id, name, tenant_id FROM mikrotik_connections
+         WHERE tenant_id = $1 OR tenant_id IS NULL ORDER BY name LIMIT 1`,
+        [requestedTenantId],
+      );
       if (found.rows.length === 0) {return res.json({ router: { name: "" }, plans: [] });}
       routerId = found.rows[0].id;
       routerName = found.rows[0].name;
-      tenantId = found.rows[0].tenant_id || DEFAULT_TENANT_ID;
+      tenantId = found.rows[0].tenant_id || requestedTenantId;
     }
     const result = await db.query(
       `SELECT id, name, speed_up, speed_down, price, quota_gb,
@@ -160,9 +169,10 @@ router.get("/tenant-branding", async (req, res) => {
 router.get("/plans", async (req, res) => {
   try {
     const billing = require("../services/billingData");
+    const tenantId = req.tenantId || DEFAULT_TENANT_ID;
     const allPlans = await billing.listPlans();
     const plans = allPlans
-      .filter((p) => p.status !== "archived")
+      .filter((p) => p.status !== "archived" && (!p.tenant_id || p.tenant_id === tenantId))
       .map((p) => ({
         id: p.id,
         name: p.name,
@@ -196,13 +206,17 @@ router.post("/register", async (req, res) => {
     }
 
     const billing = require("../services/billingData");
+    const tenantId = req.tenantId || DEFAULT_TENANT_ID;
     const plan = await billing.getPlanById(plan_id);
-    if (!plan) {return res.status(404).json({ error: "Plan not found" });}
+    if (!plan || (plan.tenant_id && plan.tenant_id !== tenantId)) {
+      return res.status(404).json({ error: "Plan not found" });
+    }
 
     const bcrypt = require("bcryptjs");
     const pinHash = await bcrypt.hash(pin, 10);
 
     const customer = await billing.createCustomer({
+      tenant_id: tenantId,
       name,
       phone,
       email: email || "",
@@ -212,6 +226,7 @@ router.post("/register", async (req, res) => {
     });
 
     const sub = await billing.createSubscription({
+      tenant_id: tenantId,
       customer_id: customer.id,
       plan_id: plan.id,
       status: "pending",
@@ -223,6 +238,7 @@ router.post("/register", async (req, res) => {
     const planTax = Math.round(planPrice * 0.16 * 100) / 100;
 
     const invoice = await billing.createInvoice({
+      tenant_id: tenantId,
       customer_id: customer.id,
       subscription_id: sub.id,
       amount: planPrice,
@@ -292,16 +308,18 @@ router.post("/confirm-payment", async (req, res) => {
     }
 
     const billing = require("../services/billingData");
+    const tenantId = req.tenantId || DEFAULT_TENANT_ID;
     const invoice = await billing.getInvoiceById(invoice_id);
-    if (!invoice) {
+    if (!invoice || (invoice.tenant_id && invoice.tenant_id !== tenantId)) {
       return res.status(404).json({ error: "Invoice not found" });
     }
 
     const payment = await global.db.query(
       `SELECT id, amount FROM payments
        WHERE invoice_id = $1 AND UPPER(TRIM(reference)) = $2 AND amount > 0
+         AND (tenant_id = $3 OR tenant_id IS NULL)
        LIMIT 1`,
-      [invoice_id, code],
+      [invoice_id, code, tenantId],
     );
     if (!payment.rows.length) {
       return res.status(402).json({

@@ -48,6 +48,7 @@ const tenantTables = [
   "dns_adblock_domains",
   "dns_adblock_sync_logs",
   "dns_adblock_source_history",
+  "grace_period_config",
 ];
 
 // Tables whose pre-existing NULL tenant rows belong to the default tenant.
@@ -70,6 +71,17 @@ const backfillTables = [
   "payment_sessions",
   "captive_hotspot_sessions",
   "captive_hotspot_events",
+  "grace_period_config",
+];
+
+// Tables without their own tenant_id are scoped through a parent row.
+const parentScopedTables = [
+  { table: "credit_notes", column: "customer_id", parent: "customers" },
+  { table: "usage_records", column: "customer_id", parent: "customers" },
+  { table: "wallets", column: "customer_id", parent: "customers" },
+  { table: "wallet_transactions", column: "customer_id", parent: "customers" },
+  { table: "reviews", column: "customer_id", parent: "customers" },
+  { table: "staff_points", column: "user_id", parent: "users" },
 ];
 
 const dnsTables = [
@@ -107,6 +119,8 @@ const rlsMigrations = [
   `CREATE INDEX IF NOT EXISTS idx_captive_events_tenant ON captive_hotspot_events(tenant_id)`,
   `ALTER TABLE hotspot_vouchers ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE`,
   `CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant ON hotspot_vouchers(tenant_id)`,
+  `ALTER TABLE grace_period_config ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE`,
+  `CREATE INDEX IF NOT EXISTS idx_grace_period_config_tenant ON grace_period_config(tenant_id)`,
 
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_domain_unique ON tenants(domain) WHERE domain IS NOT NULL AND domain != ''`,
   `CREATE INDEX IF NOT EXISTS idx_tenants_slug ON tenants(slug)`,
@@ -170,6 +184,22 @@ const rlsMigrations = [
          ELSE ticket_id IN (SELECT id FROM tickets WHERE tenant_id = ${SETTING}::uuid)
     END
   )`,
+  ...parentScopedTables.flatMap(({ table, column, parent }) => [
+    `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`,
+    `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY`,
+    `DROP POLICY IF EXISTS tenant_isolation ON ${table}`,
+    `CREATE POLICY tenant_isolation ON ${table} AS PERMISSIVE FOR ALL TO PUBLIC USING (
+      CASE WHEN ${SETTING} IS NULL THEN false
+           WHEN ${SETTING} = '' THEN true
+           ELSE ${column} IN (SELECT id FROM ${parent} WHERE tenant_id = ${SETTING}::uuid)
+      END
+    ) WITH CHECK (
+      CASE WHEN ${SETTING} IS NULL THEN false
+           WHEN ${SETTING} = '' THEN true
+           ELSE ${column} IN (SELECT id FROM ${parent} WHERE tenant_id = ${SETTING}::uuid)
+      END
+    )`,
+  ]),
 ];
 
 async function runRlsMigrations(db) {

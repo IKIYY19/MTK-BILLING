@@ -21,10 +21,18 @@ const { decryptObject } = require('../utils/encryption');
 const alertSystem = require('../services/alertSystem');
 const autoProvision = require('../services/autoProvision');
 const { audit } = require('../utils/audit');
+const { requireRole, requirePermission, ROLES } = require('../middleware/auth');
 
 const router = express.Router();
+const webhookRouter = express.Router();
 const mpesaCallbackRouter = express.Router();
 router.use(audit.paymentRequestMiddleware);
+const webhookPaths = [
+  '/stripe/webhook', '/paypal/webhook', '/flutterwave/webhook',
+  '/paystack/webhook', '/airtel/callback', '/mtn/callback',
+];
+webhookRouter.use(webhookPaths, audit.paymentRequestMiddleware, paymentLimiter);
+const adminOnly = requireRole(ROLES.ADMIN);
 
 // Import settings store for payment gateway config
 const settingsRoutes = require('./settings');
@@ -195,6 +203,10 @@ const flutterwaveConfigured = Boolean(
 );
 
 router.use(paymentLimiter);
+router.use((req, res, next) => {
+  const permission = req.method === 'GET' ? 'billing:read' : 'billing:write';
+  return requirePermission(permission)(req, res, next);
+});
 
 async function getCustomerAndInvoice(customerId, invoiceId) {
   const invoice = invoiceId ? await billing.getInvoiceById(invoiceId) : null;
@@ -264,7 +276,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-router.post('/', async (req, res) => {
+router.post('/', adminOnly, async (req, res) => {
   try {
     const { customer_id, amount, method, reference, invoice_id, notes } = req.body || {};
 
@@ -298,7 +310,7 @@ router.post('/', async (req, res) => {
 });
 
 // Refund a payment
-router.post('/:id/refund', async (req, res) => {
+router.post('/:id/refund', adminOnly, async (req, res) => {
   try {
     const { amount, reason, reference } = req.body || {};
     const paymentId = req.params.id;
@@ -621,7 +633,7 @@ router.post('/mpesa/stk/check', async (req, res) => {
 // ═══════════════════════════════════════
 // M-PESA PAYBILL CONFIRMATION
 // ═══════════════════════════════════════
-router.post('/mpesa/paybill/confirm', async (req, res) => {
+router.post('/mpesa/paybill/confirm', adminOnly, async (req, res) => {
   try {
     const { phone, receipt, amount, invoice_id, customer_id } = req.body;
     const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id);
@@ -652,7 +664,7 @@ router.post('/mpesa/paybill/confirm', async (req, res) => {
 // ═══════════════════════════════════════
 // BANK PAYBILL CONFIRMATION
 // ═══════════════════════════════════════
-router.post('/bank-paybill/confirm', async (req, res) => {
+router.post('/bank-paybill/confirm', adminOnly, async (req, res) => {
   try {
     const { bank_name, paybill, account_number, receipt, amount, invoice_id, customer_id } = req.body;
     const { customer, invoice, customerId } = await getCustomerAndInvoice(customer_id, invoice_id);
@@ -788,12 +800,12 @@ mpesaCallbackRouter.post('/', paymentLimiter, handleMpesaCallback);
 // ═══════════════════════════════════════
 
 // 1. Validation URL — Safaricom calls this first, must respond within 8s
-router.post('/mpesa/c2b/validate', (req, res) => {
+router.post('/mpesa/c2b/validate', adminOnly, (req, res) => {
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 });
 
 // 2. Confirmation URL — Safaricom calls when payment is finalised
-router.post('/mpesa/c2b/confirm', async (req, res) => {
+router.post('/mpesa/c2b/confirm', adminOnly, async (req, res) => {
   // Always respond immediately — Safaricom has a strict timeout
   res.json({ ResultCode: 0, ResultDesc: 'Success' });
 
@@ -889,7 +901,7 @@ router.post('/mpesa/c2b/confirm', async (req, res) => {
 });
 
 // 3. Register C2B URLs with Safaricom (call once when going live)
-router.post('/mpesa/c2b/register', async (req, res) => {
+router.post('/mpesa/c2b/register', adminOnly, async (req, res) => {
   try {
     const { baseUrl } = req.body;
     const serverUrl = (baseUrl || process.env.BASE_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
@@ -902,9 +914,15 @@ router.post('/mpesa/c2b/register', async (req, res) => {
       return res.status(503).json({ success: false, error: 'M-Pesa is not configured. Save your Daraja credentials first.' });
     }
 
+    const c2bSecret = process.env.MPESA_C2B_SECRET;
+    if (process.env.NODE_ENV === 'production' && !c2bSecret) {
+      return res.status(503).json({ success: false, error: 'MPESA_C2B_SECRET must be configured before registering C2B URLs' });
+    }
+    const secretQuery = c2bSecret ? `?key=${encodeURIComponent(c2bSecret)}` : '';
+
     const mpesaService = await getMpesaService();
-    const validationUrl   = `${serverUrl}/api/payments/mpesa/c2b/validate`;
-    const confirmationUrl = `${serverUrl}/api/payments/mpesa/c2b/confirm`;
+    const validationUrl   = `${serverUrl}/api/payments/mpesa/c2b/validate${secretQuery}`;
+    const confirmationUrl = `${serverUrl}/api/payments/mpesa/c2b/confirm${secretQuery}`;
 
     const result = await mpesaService.registerC2BUrls(validationUrl, confirmationUrl);
 
@@ -923,7 +941,7 @@ router.post('/mpesa/c2b/register', async (req, res) => {
 // ═══════════════════════════════════════
 // BANK TRANSFER DETAILS
 // ═══════════════════════════════════════
-router.get('/bank-details', (req, res) => {
+router.get('/bank-details', adminOnly, (req, res) => {
   const details = {
     bank_name: process.env.BANK_NAME || '',
     account_name: process.env.BANK_ACCOUNT_NAME || '',
@@ -979,13 +997,17 @@ router.post('/stripe/create-intent', async (req, res) => {
 // ═══════════════════════════════════════
 // STRIPE WEBHOOK
 // ═══════════════════════════════════════
-router.post('/stripe/webhook', async (req, res) => {
+webhookRouter.post('/stripe/webhook', async (req, res) => {
   if (!ensureWebhookSecretConfigured('stripe')) {
     return res.status(503).json({ error: 'Stripe webhook secret is not configured' });
   }
 
   const signature = req.headers['stripe-signature'];
-  const payload = req.body;
+  const payload = req.rawBody;
+
+  if (!payload || !signature) {
+    return res.status(400).json({ error: 'Invalid webhook signature' });
+  }
 
   const event = stripeService.verifyWebhookSignature(payload, signature);
   if (!event) {
@@ -1054,7 +1076,7 @@ router.post('/paypal/capture', async (req, res) => {
 // ═══════════════════════════════════════
 // PAYPAL WEBHOOK
 // ═══════════════════════════════════════
-router.post('/paypal/webhook', async (req, res) => {
+webhookRouter.post('/paypal/webhook', async (req, res) => {
   if (!ensureWebhookSecretConfigured('paypal')) {
     return res.status(503).json({ error: 'PayPal webhook ID is not configured' });
   }
@@ -1062,7 +1084,8 @@ router.post('/paypal/webhook', async (req, res) => {
   const headers = req.headers;
   const body = req.body;
 
-  if (!paypalService.verifyWebhook(headers, body)) {
+  const verified = await paypalService.verifyWebhook(headers, body);
+  if (!verified) {
     return res.status(400).json({ error: 'Invalid webhook signature' });
   }
 
@@ -1127,7 +1150,7 @@ router.post('/flutterwave/verify', async (req, res) => {
 // ═══════════════════════════════════════
 // FLUTTERWAVE WEBHOOK
 // ═══════════════════════════════════════
-router.post('/flutterwave/webhook', async (req, res) => {
+webhookRouter.post('/flutterwave/webhook', async (req, res) => {
   if (!ensureWebhookSecretConfigured('flutterwave')) {
     return res.status(503).json({ error: 'Flutterwave webhook secret is not configured' });
   }
@@ -1135,7 +1158,7 @@ router.post('/flutterwave/webhook', async (req, res) => {
   const headers = req.headers;
   const body = req.body;
 
-  if (!flutterwaveService.verifyWebhookSignature(headers, body)) {
+  if (!flutterwaveService.verifyWebhookSignature(headers)) {
     return res.status(400).json({ error: 'Invalid webhook signature' });
   }
 
@@ -1230,18 +1253,22 @@ router.post('/airtel/stk/check', async (req, res) => {
 });
 
 // Airtel Money Callback (webhook)
-router.post('/airtel/callback', async (req, res) => {
+webhookRouter.post('/airtel/callback', async (req, res) => {
   try {
     const body = req.body;
     const txId = body?.transaction?.id || body?.id;
-    const status = body?.transaction?.status || body?.status;
 
-    if (txId && (status === 'TS' || status === 'SUCCESS')) {
+    if (txId) {
+      const airtel = await getAirtelService();
+      const verified = await airtel.checkStatus(txId);
+      if (!verified.success || verified.status !== 'completed') {
+        return res.status(200).json({ status: 'ok' });
+      }
       const pending = await paymentSessions.findByCheckoutRequestId(txId);
       if (pending && !pending.payment_id) {
         const payment = await billing.createPayment({
           invoice_id: pending.invoice_id, customer_id: pending.customer_id,
-          amount: body?.transaction?.amount || pending.amount,
+          amount: pending.amount,
           method: 'airtel_money', reference: txId, gateway_transaction_id: txId,
           notes: `Airtel Money - ${pending.phone}`,
         });
@@ -1341,18 +1368,23 @@ router.post('/mtn/stk/check', async (req, res) => {
 });
 
 // MTN Callback
-router.post('/mtn/callback', async (req, res) => {
+webhookRouter.post('/mtn/callback', async (req, res) => {
   try {
     // MTN sends a notification to this URL when status changes
     const body = req.body;
     const referenceId = body?.externalId || body?.financialTransactionId;
     if (referenceId) {
+      const mtn = await getMtnService();
+      const verified = await mtn.checkStatus(referenceId);
+      if (!verified.success || verified.status !== 'completed') {
+        return res.status(200).json({ status: 'ok' });
+      }
       const pending = await paymentSessions.findByCheckoutRequestId(referenceId).catch(() => null);
-      if (pending && !pending.payment_id && body?.status === 'SUCCESSFUL') {
+      if (pending && !pending.payment_id) {
         const payment = await billing.createPayment({
           invoice_id: pending.invoice_id, customer_id: pending.customer_id,
           amount: pending.amount, method: 'mtn_momo',
-          reference: body.financialTransactionId || referenceId,
+          reference: verified.transactionId || referenceId,
           gateway_transaction_id: referenceId,
           notes: `MTN MoMo callback - ${pending.phone}`,
         });
@@ -1458,18 +1490,13 @@ router.post('/paystack/verify', async (req, res) => {
 });
 
 // Paystack Webhook (HMAC-SHA512 verified)
-router.post('/paystack/webhook', async (req, res) => {
+webhookRouter.post('/paystack/webhook', async (req, res) => {
   try {
     const signature = req.headers['x-paystack-signature'];
     const paystack = await getPaystackService();
 
-    // raw body needed for HMAC verification — express.json() already parsed it
-    // We re-stringify to verify consistently
-    if (signature) {
-      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body));
-      if (!paystack.verifyWebhookSignature(rawBody, signature)) {
-        return res.status(400).json({ error: 'Invalid webhook signature' });
-      }
+    if (!paystack.verifyWebhookSignature(req.rawBody, signature)) {
+      return res.status(400).json({ error: 'Invalid webhook signature' });
     }
 
     const result = await paystack.handleWebhookEvent(req.body, { billing, notificationService, autoProvision, alertSystem });
@@ -1500,7 +1527,7 @@ router.get('/pesalink/banks', (req, res) => {
   res.json(PESALINK_BANKS);
 });
 
-router.post('/pesalink/confirm', async (req, res) => {
+router.post('/pesalink/confirm', adminOnly, async (req, res) => {
   try {
     const { reference, amount, invoice_id, customer_id, sender_name, sender_bank } = req.body;
     if (!reference || !amount || !customer_id) {
@@ -1519,6 +1546,7 @@ router.post('/pesalink/confirm', async (req, res) => {
 });
 
 router.mpesaCallbackRouter = mpesaCallbackRouter;
+router.webhookRouter = webhookRouter;
 router.getMpesaService = getMpesaService;
 router.isMpesaConfigured = isMpesaConfigured;
 

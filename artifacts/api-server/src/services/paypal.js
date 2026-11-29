@@ -271,23 +271,44 @@ class PayPalService {
   /**
    * Verify webhook signature
    */
-  verifyWebhook(headers, body) {
-    // PayPal webhooks use different verification methods
-    // For production, implement PayPal webhook signature verification
-    // For now, we'll skip verification in sandbox mode
-    if (this.environment === 'sandbox') {
-      return true;
+  async verifyWebhook(headers, body) {
+    const webhookId = process.env.PAYPAL_WEBHOOK_ID;
+    const authAlgo = headers['paypal-auth-algo'];
+    const certUrl = headers['paypal-cert-url'];
+    const transmissionId = headers['paypal-transmission-id'];
+    const transmissionSig = headers['paypal-transmission-sig'];
+    const transmissionTime = headers['paypal-transmission-time'];
+
+    if (!webhookId || !authAlgo || !certUrl || !transmissionId || !transmissionSig || !transmissionTime) {
+      return false;
+    }
+    if (!certUrl.startsWith('https://')) {return false;}
+    const certHost = new URL(certUrl).hostname;
+    if (certHost !== 'api.paypal.com' && certHost !== 'api-m.paypal.com' &&
+        certHost !== 'api.sandbox.paypal.com' && certHost !== 'api-m.sandbox.paypal.com') {
+      return false;
     }
 
-    const paypalCertId = headers['paypal-cert-id'];
-    const transmissionId = headers['paypal-transmission-id'];
-    const timestamp = headers['paypal-transmission-time'];
-    const webhookId = process.env.PAYPAL_WEBHOOK_ID;
-
-    // Implement actual signature verification for production
-    // This requires crypto verification with PayPal's public certificates
-    console.log('Webhook verification:', { paypalCertId, transmissionId, timestamp, webhookId });
-    return true;
+    try {
+      await this.authenticate();
+      const response = await axios.post(
+        `${this.baseUrl}/v1/notifications/verify-webhook-signature`,
+        {
+          auth_algo: authAlgo,
+          cert_url: certUrl,
+          transmission_id: transmissionId,
+          transmission_sig: transmissionSig,
+          transmission_time: transmissionTime,
+          webhook_id: webhookId,
+          webhook_event: body,
+        },
+        { headers: { Authorization: `Bearer ${this.accessToken}` } },
+      );
+      return response.data?.verification_status === 'SUCCESS';
+    } catch (error) {
+      console.error('PayPal webhook verification failed:', error.response?.data || error.message);
+      return false;
+    }
   }
 
   /**

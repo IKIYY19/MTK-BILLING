@@ -136,6 +136,29 @@ router.post("/login", authLimiter, async (req, res) => {
     if (!valid) {
       const ldapUser = await ldapAuth.authenticateUser(email, password);
       if (ldapUser) {
+        if (user.rows[0].two_factor_enabled) {
+          const code = req.body.two_factor_code;
+          if (!code) {
+            await audit.userLoginChallenge(user.rows[0], req);
+            return res.status(200).json({
+              requires_2fa: true,
+              temp_token: jwt.sign(
+                { id: user.rows[0].id, step: "2fa" },
+                JWT_SECRET,
+                { expiresIn: "5m" },
+              ),
+            });
+          }
+          const ldapCodeValid = authenticator.verify({
+            token: code,
+            secret: user.rows[0].two_factor_secret,
+          });
+          if (!ldapCodeValid) {
+            await audit.userLoginFailed(email, req);
+            opsAlertService.recordFailedLogin(req, email);
+            return res.status(401).json({ error: "Invalid 2FA code" });
+          }
+        }
         const token = jwt.sign(
           { id: user.rows[0].id, email: user.rows[0].email, role: user.rows[0].role, tenant_id: user.rows[0].tenant_id },
           JWT_SECRET, { expiresIn: JWT_EXPIRES },
@@ -460,11 +483,27 @@ router.post("/google", authLimiter, async (req, res) => {
 
     if (!email)
       {return res.status(400).json({ error: "Email not provided by Google" });}
+    if (payload.email_verified !== true)
+      {return res.status(403).json({ error: "Google email is not verified" });}
+
+    const allowedDomains = (process.env.GOOGLE_ALLOWED_DOMAINS || "")
+      .split(",")
+      .map((domain) => domain.trim().toLowerCase())
+      .filter(Boolean);
+    const emailDomain = email.split("@")[1]?.toLowerCase();
+    if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
+      return res.status(403).json({ error: "Google domain is not allowed" });
+    }
 
     const db = getDb();
     let user = await db.query("SELECT * FROM users WHERE email = $1", [email]);
 
     if (user.rows.length === 0) {
+      if (allowedDomains.length === 0) {
+        return res.status(403).json({
+          error: "Google sign-in requires an existing account or GOOGLE_ALLOWED_DOMAINS",
+        });
+      }
       // Create new user
       const id = uuidv4();
       await db.query(
@@ -486,6 +525,12 @@ router.post("/google", authLimiter, async (req, res) => {
       }
     }
 
+    if (user.rows[0].two_factor_enabled) {
+      return res.status(403).json({
+        error: "This account requires password login with two-factor authentication",
+      });
+    }
+
     // Update last login
     await db.query(
       "UPDATE users SET last_login_at = CURRENT_TIMESTAMP, is_online = true WHERE id = $1",
@@ -497,6 +542,7 @@ router.post("/google", authLimiter, async (req, res) => {
         id: user.rows[0].id,
         email: user.rows[0].email,
         role: user.rows[0].role,
+        tenant_id: user.rows[0].tenant_id,
       },
       JWT_SECRET,
       { expiresIn: JWT_EXPIRES },

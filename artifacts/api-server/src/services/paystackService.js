@@ -114,10 +114,12 @@ class PaystackService {
    * body must be the raw Buffer from express.raw()
    */
   verifyWebhookSignature(body, signature) {
-    if (!signature || !this.secretKey) return false;
-    const rawBody = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
-    const hash = crypto.createHmac('sha512', this.secretKey).update(rawBody).digest('hex');
-    return hash === signature;
+    if (!Buffer.isBuffer(body) || !signature || !this.secretKey) return false;
+    const hash = crypto.createHmac('sha512', this.secretKey).update(body).digest('hex');
+    const provided = Buffer.from(String(signature));
+    const expected = Buffer.from(hash);
+    return provided.length === expected.length &&
+      crypto.timingSafeEqual(provided, expected);
   }
 
   /**

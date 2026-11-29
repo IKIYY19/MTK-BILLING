@@ -259,7 +259,10 @@ app.use(
   }),
 );
 app.use(applySecurityHeaders);
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({
+  limit: "10mb",
+  verify: (req, res, buf) => { req.rawBody = buf; },
+}));
 app.use(express.urlencoded({ extended: true }));
 
 // Apply general rate limiting to all API routes
@@ -462,6 +465,11 @@ const startServer = async () => {
       }
     });
 
+    // Tenant context must be established before public routes so their queries
+    // run under the resolved tenant's RLS scope.
+    const { tenantContext } = require("./middleware/tenantContext");
+    app.use("/api", tenantContext);
+
     // Public routes (no auth required)
     app.use("/api/auth", authLimiter, require("./routes/auth"));
     app.use("/mikrotik", mikrotikLimiter, require("./routes/provision"));
@@ -568,10 +576,6 @@ const startServer = async () => {
     app.use("/portals", express.static(portalsDir));
     app.use("/logos", express.static(path.join(__dirname, "public", "logos")));
     logger.info("Serving captive portals from", { path: portalsDir });
-
-    // Tenant context middleware (resolves tenant_id from user)
-    const { tenantContext } = require("./middleware/tenantContext");
-    app.use("/api", tenantContext);
 
     // Protected routes (require authentication)
     // Each route has auth middleware applied individually
@@ -706,6 +710,7 @@ const startServer = async () => {
     // Public C2B webhook endpoints — Safaricom sends no auth headers
     app.use("/api/payments/mpesa/c2b", require("./routes/mpesaC2BPublic"));
     const paymentsRoutes = require("./routes/payments");
+    app.use("/api/payments", paymentsRoutes.webhookRouter);
     app.use(
       "/api/payments/mpesa/callback",
       paymentsRoutes.mpesaCallbackRouter,

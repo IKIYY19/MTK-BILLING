@@ -3,6 +3,7 @@ const { paymentLimiter } = require("../middleware/rateLimiter");
 const captiveHotspot = require("../services/captiveHotspot");
 const routerConnectionManager = require("../services/routerConnectionManager");
 const paymentsRouter = require("./payments");
+const { authenticate, requirePermission } = require("../middleware/auth");
 
 const router = express.Router();
 const UUID_PATTERN =
@@ -346,7 +347,7 @@ router.post("/redeem-voucher", async (req, res) => {
 });
 
 // GET /api/captive-hotspot/analytics - Hotspot analytics summary
-router.get("/analytics", async (req, res) => {
+router.get("/analytics", authenticate, requirePermission("reports:read"), async (req, res) => {
   try {
     const db = global.db;
     const tenantId = req.tenantId || null;

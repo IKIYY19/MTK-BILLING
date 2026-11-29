@@ -368,23 +368,17 @@ class FlutterwaveService {
   /**
    * Verify webhook signature
    */
-  verifyWebhookSignature(headers, body) {
+  verifyWebhookSignature(headers) {
     const signature = headers['verif-hash'];
-    if (!signature) {
+    const expected = process.env.FLUTTERWAVE_WEBHOOK_HASH || this.secretKey;
+    if (!signature || !expected) {
       return false;
     }
 
-    if (!this.secretKey) {
-      console.warn('Flutterwave secret key not configured');
-      return false;
-    }
-
-    const computedSignature = crypto
-      .createHmac('sha256', this.secretKey)
-      .update(JSON.stringify(body))
-      .digest('hex');
-
-    return signature === computedSignature;
+    const provided = Buffer.from(String(signature));
+    const configured = Buffer.from(String(expected));
+    return provided.length === configured.length &&
+      crypto.timingSafeEqual(provided, configured);
   }
 
   /**

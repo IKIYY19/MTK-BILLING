@@ -37,18 +37,16 @@ function requireSecret(req, res, next) {
   next();
 }
 
-router.use(requireSecret);
-
 // ── 1. Validation URL ────────────────────────────────────────────────────────
 // Safaricom calls this before processing payment. Must respond within 8 s.
 // Return ResultCode 0 = accept, 1 = reject.
-router.post('/validate', (req, res) => {
+router.post('/validate', requireSecret, (req, res) => {
   res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
 });
 
 // ── 2. Confirmation URL ──────────────────────────────────────────────────────
 // Safaricom calls when payment is finalised. Respond immediately, then process.
-router.post('/confirm', async (req, res) => {
+router.post('/confirm', requireSecret, async (req, res) => {
   // Always ack immediately — Safaricom has a strict timeout
   res.json({ ResultCode: 0, ResultDesc: 'Success' });
 
