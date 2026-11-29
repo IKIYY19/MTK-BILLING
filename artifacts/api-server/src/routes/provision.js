@@ -2379,6 +2379,17 @@ router.delete("/v1/:slug/routers/:id", async (req, res) => {
 
 // In-memory watch sessions
 const watchSessions = new Map();
+const DISCOVERY_FRESHNESS_MS = 10 * 60 * 1000;
+
+function isRecentlySeen(value) {
+  if (!value) {return false;}
+  const seenAt = new Date(value).getTime();
+  return Number.isFinite(seenAt) && Date.now() - seenAt <= DISCOVERY_FRESHNESS_MS;
+}
+
+function isFreshRouter(router) {
+  return isRecentlySeen(router.updated_at);
+}
 
 async function findRoutersByTenant(tenantId, slug, { includeAllStatuses = false } = {}) {
   const db = getDb();
@@ -2396,7 +2407,8 @@ async function findRoutersByTenant(tenantId, slug, { includeAllStatuses = false 
        ORDER BY r.updated_at DESC`,
       [tenantId],
     );
-    if (result.rows.length > 0) {return result.rows;}
+    const rows = includeAllStatuses ? result.rows : result.rows.filter(isFreshRouter);
+    if (rows.length > 0) {return rows;}
   } catch (e) {
     // tenant_id column might not exist, try without it
     try {
@@ -2405,28 +2417,36 @@ async function findRoutersByTenant(tenantId, slug, { includeAllStatuses = false 
                 r.linked_mikrotik_connection_id, r.provision_status, r.updated_at,
                 COALESCE(mc.is_online, false) as is_online,
                 (r.updated_at > NOW() - INTERVAL '10 minutes') as is_reporting
-         FROM routers r
-         LEFT JOIN mikrotik_connections mc ON mc.id = r.linked_mikrotik_connection_id
-         WHERE r.linked_mikrotik_connection_id IS NOT NULL
-         ORDER BY r.updated_at DESC`,
+          FROM routers r
+          LEFT JOIN mikrotik_connections mc ON mc.id = r.linked_mikrotik_connection_id
+          WHERE r.linked_mikrotik_connection_id IS NOT NULL${statusFilter}
+          ORDER BY r.updated_at DESC`,
       );
-      if (result.rows.length > 0) {return result.rows;}
+      const rows = includeAllStatuses ? result.rows : result.rows.filter(isFreshRouter);
+      if (rows.length > 0) {return rows;}
     } catch (e2) {}
   }
-  // Fallback: find by provision_logs token
+  // Fallback: find by provision_logs token, but only a recent enrollment counts.
   try {
     const logResult = await db.query(
-      "SELECT DISTINCT router_id FROM provision_logs WHERE token = $1 AND router_id IS NOT NULL ORDER BY router_id DESC LIMIT 20",
+      "SELECT router_id, created_at FROM provision_logs WHERE token = $1 AND router_id IS NOT NULL ORDER BY created_at DESC LIMIT 20",
       [(slug || "").substring(0, 16)],
     );
-    const ids = logResult.rows.map(r => r.router_id).filter(Boolean);
+    const recentLogs = includeAllStatuses
+      ? logResult.rows
+      : logResult.rows.filter((row) => isRecentlySeen(row.created_at));
+    const ids = recentLogs.map(r => r.router_id).filter(Boolean);
     if (ids.length > 0) {
       const placeholders = ids.map((_, i) => `$${i + 1}`).join(",");
       const result = await db.query(
-        `SELECT id, name, model, mac_address, ip_address, linked_mikrotik_connection_id, provision_status, updated_at FROM routers WHERE id IN (${placeholders}) ORDER BY updated_at DESC`,
+        `SELECT id, name, model, mac_address, ip_address, linked_mikrotik_connection_id, provision_status, updated_at
+         FROM routers WHERE id IN (${placeholders}) ORDER BY updated_at DESC`,
         ids,
       );
-      return result.rows;
+      const rows = includeAllStatuses
+        ? result.rows
+        : result.rows.filter((r) => r.provision_status === 'online' && isFreshRouter(r));
+      return rows;
     }
   } catch (e) {
     // provision_logs might not exist either
@@ -2497,7 +2517,6 @@ router.get("/v1/:slug/watch/:sessionId", async (req, res) => {
 // GET /v1/:slug/watch — SSE stream (legacy, may not work on Render)
 router.get("/v1/:slug/watch", async (req, res) => {
   const { slug } = req.params;
-  const db = getDb();
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
@@ -2536,14 +2555,9 @@ router.get("/v1/:slug/watch", async (req, res) => {
         return;
       }
 
-      // Check for new routers
-      const routerResult = await db.query(
-        "SELECT id, name, model, mac_address, ip_address, linked_mikrotik_connection_id, provision_status, updated_at FROM routers WHERE tenant_id = $1 AND provision_status = 'online' ORDER BY updated_at DESC LIMIT 1",
-        [tenant.id],
-      );
-
-      if (routerResult.rows.length > 0) {
-        const r = routerResult.rows[0];
+      const routers = await findRoutersByTenant(tenant.id, slug);
+      if (routers.length > 0) {
+        const r = routers[0];
         found = true;
         clearInterval(poll);
         sendEvent("discovered", {
@@ -2554,32 +2568,6 @@ router.get("/v1/:slug/watch", async (req, res) => {
         sendEvent("done", { message: "Discovery complete" });
         res.end();
         return;
-      }
-
-      // Also check provision_logs as fallback
-      const logResult = await db.query(
-        "SELECT router_id, created_at FROM provision_logs WHERE token = $1 AND router_id IS NOT NULL ORDER BY created_at DESC LIMIT 1",
-        [slug.substring(0, 16)],
-      );
-
-      if (logResult.rows.length > 0 && logResult.rows[0].router_id) {
-        const rResult = await db.query(
-          "SELECT id, name, model, mac_address, ip_address, linked_mikrotik_connection_id, provision_status FROM routers WHERE id = $1",
-          [logResult.rows[0].router_id],
-        );
-        if (rResult.rows.length > 0) {
-          const r = rResult.rows[0];
-          found = true;
-          clearInterval(poll);
-          sendEvent("discovered", {
-            connected: true,
-            router: { id: r.id, name: r.name, model: r.model, mac: r.mac_address, ip: r.ip_address, has_connection: !!r.linked_mikrotik_connection_id },
-            message: `Router ${r.name} found via logs!`,
-          });
-          sendEvent("done", { message: "Discovery complete" });
-          res.end();
-          return;
-        }
       }
 
       // Send heartbeat
@@ -2602,7 +2590,11 @@ router.get("/v1/:slug/sync", async (req, res) => {
     const tenant = await findTenantBySlugOrKey(slug, null);
     if (tenant) {
       try {
-        await getDb().query("UPDATE routers SET provision_status = 'online', updated_at = CURRENT_TIMESTAMP WHERE tenant_id = $1 AND provision_status != 'offline'", [tenant.id]);
+        await getDb().query(
+          `UPDATE routers SET provision_status = 'online', updated_at = CURRENT_TIMESTAMP
+           WHERE id IN (SELECT router_id FROM provision_logs WHERE token = $1 AND router_id IS NOT NULL ORDER BY created_at DESC LIMIT 1)`,
+          [(slug || "").substring(0, 16)],
+        );
         repairCredentials(tenant.id, slug).catch(() => {});
       } catch (e) {}
     }

@@ -24,7 +24,7 @@ test("encrypt returns null for empty input", () => {
 test("decrypt rejects tampered ciphertext", () => {
   const encrypted = encrypt("secret");
   const parts = encrypted.split(":");
-  parts[2] = `0${parts[2].slice(1)}`;
+  parts[2] = `${parts[2][0] === "0" ? "1" : "0"}${parts[2].slice(1)}`;
   assert.equal(decrypt(parts.join(":")), null);
 });
 
