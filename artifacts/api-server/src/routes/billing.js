@@ -2153,7 +2153,7 @@ router.get("/reports/aging", async (req, res) => {
     const database = global.dbAvailable ? global.db : db;
     const { rows: invoices } = await database.query(`
       SELECT i.id, i.customer_id, i.invoice_number, i.total, i.due_date,
-             COALESCE(SUM(p.amount), 0) AS paid
+             COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)), 0) AS paid
       FROM invoices i
       LEFT JOIN payments p ON p.invoice_id = i.id
       WHERE i.status NOT IN ('paid', 'cancelled', 'void')
@@ -2257,7 +2257,7 @@ router.post("/reports/apply-late-penalties", async (req, res) => {
 
     const { rows: invoices } = await database.query(`
       SELECT i.id, i.customer_id, i.invoice_number, i.total, i.due_date,
-             COALESCE(SUM(p.amount), 0) AS paid
+             COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)), 0) AS paid
       FROM invoices i
       LEFT JOIN payments p ON p.invoice_id = i.id
       WHERE i.status NOT IN ('paid', 'cancelled', 'void')
@@ -2327,7 +2327,7 @@ router.get("/customers/:id/statement", async (req, res) => {
 
     const { rows: invoices } = await database.query(
       `SELECT invoice_number, total, due_date, status, created_at,
-              COALESCE((SELECT SUM(amount) FROM payments p WHERE p.invoice_id = i.id), 0) AS paid
+              COALESCE((SELECT SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0) AS paid
        FROM invoices i WHERE i.customer_id = $1 ORDER BY created_at DESC`,
       [id],
     );

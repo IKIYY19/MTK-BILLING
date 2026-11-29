@@ -343,21 +343,43 @@ router.post('/:id/refund', adminOnly, async (req, res) => {
       return res.status(400).json({ error: `Refund amount exceeds available amount. Available: ${availableForRefund}` });
     }
 
-    // Update payment with refund
-    const newRefundAmount = alreadyRefunded + parseFloat(amount);
-    await global.db.query(
+    // Update payment with refund (atomic guard against concurrent refunds)
+    const refundAmount = parseFloat(amount);
+    const newRefundAmount = alreadyRefunded + refundAmount;
+    const refundStatus = newRefundAmount >= payment.amount
+      ? 'refunded' : 'partially_refunded';
+    const updated = await global.db.query(
       `UPDATE payments
-       SET refund_amount = $1, refund_reference = $2, notes = COALESCE(notes, '') || ' Refund: ' || $3
-       WHERE id = $4 RETURNING *`,
-      [newRefundAmount, reference || '', reason || '', paymentId]
+       SET refund_amount = $1, refund_reference = $2, status = $3,
+           notes = COALESCE(notes, '') || ' Refund: ' || $4
+       WHERE id = $5 AND COALESCE(refund_amount, 0) = $6 RETURNING *`,
+      [newRefundAmount, reference || '', refundStatus, reason || '', paymentId, alreadyRefunded]
     );
+    if (updated.rows.length === 0) {
+      return res.status(409).json({ error: 'Refund conflict: amount already refunded' });
+    }
 
-    // If full refund, update invoice status back to pending
-    if (newRefundAmount >= payment.amount && payment.invoice_id) {
-      await global.db.query(
-        `UPDATE invoices SET status = 'pending' WHERE id = $1`,
-        [payment.invoice_id]
+    // Recompute invoice balance from net payments
+    if (payment.invoice_id) {
+      const paidResult = await global.db.query(
+        `SELECT COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)), 0) AS paid
+         FROM payments WHERE invoice_id = $1`,
+        [payment.invoice_id],
       );
+      const invoiceResult = await global.db.query(
+        'SELECT total FROM invoices WHERE id = $1',
+        [payment.invoice_id],
+      );
+      if (invoiceResult.rows.length > 0) {
+        const paid = parseFloat(paidResult.rows[0].paid);
+        const total = parseFloat(invoiceResult.rows[0].total);
+        const status = paid >= total ? 'paid' : paid > 0 ? 'partial' : 'pending';
+        await global.db.query(
+          `UPDATE invoices SET paid_amount = $1, status = $2, paid_at = $3,
+           updated_at = CURRENT_TIMESTAMP WHERE id = $4`,
+          [paid, status, paid >= total ? new Date().toISOString() : null, payment.invoice_id],
+        );
+      }
     }
 
     require('../services/opsAlertService').paymentRefunded(

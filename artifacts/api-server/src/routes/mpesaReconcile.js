@@ -19,11 +19,11 @@ async function findPendingInvoiceByAmount(amount) {
   if (pgDb) {
     const result = await pgDb.query(
       `SELECT i.*, c.name as customer_name, c.phone,
-              COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) as paid_amount
+              COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0) as paid_amount
        FROM invoices i
        JOIN customers c ON c.id = i.customer_id
        WHERE i.status = 'pending'
-       AND i.total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0) = $1
+       AND i.total - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0) = $1
        ORDER BY i.due_date ASC LIMIT 1`,
       [amount],
     );

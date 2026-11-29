@@ -452,11 +452,16 @@ async function createSubscription(data) {
 
 async function updateSubscription(id, data) {
   const backend = getBackend();
+  const payload = { ...data };
+  if (payload.expires_at !== undefined) {
+    payload.end_date = payload.expires_at;
+    delete payload.expires_at;
+  }
   if (usesRepositoryBackend()) {
-    const subscription = await backend.subscriptions.update(id, data);
+    const subscription = await backend.subscriptions.update(id, payload);
     return subscription ? getSubscriptionById(subscription.id) : null;
   }
-  return normalizeSubscription(await backend.updateSubscription(id, data));
+  return normalizeSubscription(await backend.updateSubscription(id, payload));
 }
 
 async function toggleSubscriptionStatus(id) {

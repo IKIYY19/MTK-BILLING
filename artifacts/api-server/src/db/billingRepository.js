@@ -38,7 +38,7 @@ const customers = {
     const dataRes = await db.query(
       `SELECT c.*,
         (SELECT COUNT(*) FROM subscriptions WHERE customer_id = c.id) as subscription_count,
-        (SELECT COALESCE(SUM(i.total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0)), 0)
+        (SELECT COALESCE(SUM(i.total - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0)), 0)
          FROM invoices i WHERE i.customer_id = c.id AND i.status != 'paid') as outstanding_balance
        FROM customers c ${whereClause}
        ORDER BY created_at DESC
@@ -348,8 +348,10 @@ const subscriptions = {
        pppoe_profile = COALESCE($11, pppoe_profile), last_synced_at = COALESCE($12, last_synced_at),
        last_sync_status = COALESCE($13, last_sync_status), last_sync_error = $14,
        last_radius_sync_status = COALESCE($15, last_radius_sync_status), last_radius_sync_error = $16,
-       paused_at = $17, pause_until = $18, pause_reason = $19,
-       updated_at = CURRENT_TIMESTAMP WHERE id = $20 RETURNING *`,
+        paused_at = $17, pause_until = $18, pause_reason = $19,
+        plan_id = COALESCE($21, plan_id),
+        updated_at = CURRENT_TIMESTAMP WHERE id = $20 RETURNING *`,
+
       [
         data.status,
         data.pppoe_username,
@@ -374,6 +376,7 @@ const subscriptions = {
         data.paused_at !== undefined ? data.paused_at : existing.paused_at || null,
         data.pause_until !== undefined ? data.pause_until : existing.pause_until || null,
         data.pause_reason !== undefined ? data.pause_reason : existing.pause_reason || null,
+        data.plan_id || null,
         id,
       ],
     );
@@ -475,8 +478,8 @@ const invoices = {
 
     const result = await db.query(
       `SELECT i.*, c.name as customer_name, c.email as customer_email,
-        COALESCE(SUM(p.amount), 0) as paid_amount,
-        (i.total - COALESCE(SUM(p.amount), 0)) as balance
+        COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)), 0) as paid_amount,
+        (i.total - COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)), 0)) as balance
        FROM invoices i
        LEFT JOIN customers c ON c.id = i.customer_id
        LEFT JOIN payments p ON p.invoice_id = i.id
@@ -684,31 +687,44 @@ const payments = {
       ],
     );
 
-    // Update invoice status
-    const paymentTotal = await db.query(
-      `SELECT COALESCE(SUM(amount), 0) as total FROM payments WHERE invoice_id = $1`,
-      [data.invoice_id],
-    );
-    const invoice = await db.query("SELECT total FROM invoices WHERE id = $1", [
-      data.invoice_id,
-    ]);
-    if (invoice.rows.length > 0) {
-      const paid = parseFloat(paymentTotal.rows[0].total);
-      const total = parseFloat(invoice.rows[0].total);
-      const newStatus =
-        paid >= total ? "paid" : paid > 0 ? "partial" : "pending";
-      await db.query(
-        "UPDATE invoices SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
-        [newStatus, data.invoice_id],
+    if (data.invoice_id) {
+      const paymentTotal = await db.query(
+        `SELECT COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)), 0) as total
+         FROM payments WHERE invoice_id = $1`,
+        [data.invoice_id],
       );
+      const invoice = await db.query("SELECT total FROM invoices WHERE id = $1", [
+        data.invoice_id,
+      ]);
+      if (invoice.rows.length > 0) {
+        const paid = parseFloat(paymentTotal.rows[0].total);
+        const total = parseFloat(invoice.rows[0].total);
+        const newStatus =
+          paid >= total ? "paid" : paid > 0 ? "partial" : "pending";
+        await db.query(
+          `UPDATE invoices SET paid_amount = $1, status = $2, paid_at = $3,
+           updated_at = CURRENT_TIMESTAMP WHERE id = $4`,
+          [
+            paid,
+            newStatus,
+            paid >= total ? new Date().toISOString() : null,
+            data.invoice_id,
+          ],
+        );
+      }
     }
 
     if (userId)
       {await audit.log(userId, "create", "payment", id, null, result.rows[0]);}
 
     // Trigger notification
+    const customer = data.customer ||
+      (data.customer_id
+        ? await customers.findById(data.customer_id).catch(() => null)
+        : null);
     await notifications.trigger("payment_received", {
-      customer_id: data.customer_id,
+      customer,
+      amount: data.amount,
       payment: result.rows[0],
     });
 
@@ -931,7 +947,7 @@ const notifications = {
   async trigger(eventType, data) {
     try {
       // Dispatch via the real notification service (SMS + WhatsApp)
-      const notificationService = require('./notificationService');
+      const notificationService = require('../services/notificationService');
       const customer = data.customer || null;
       if (customer?.phone) {
         notificationService.triggerSMS(eventType, data).catch((e) =>
@@ -978,12 +994,12 @@ const dashboard = {
       db.query("SELECT COUNT(*) FROM subscriptions"),
       db.query("SELECT COUNT(*) FROM subscriptions WHERE status = 'active'"),
       db.query("SELECT COUNT(*) FROM subscriptions WHERE status = 'suspended'"),
-      db.query("SELECT COALESCE(SUM(amount), 0) as total FROM payments"),
-      db.query(`SELECT COALESCE(SUM(p.amount), 0) as total FROM payments p
+      db.query("SELECT COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)), 0) as total FROM payments"),
+      db.query(`SELECT COALESCE(SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)), 0) as total FROM payments p
         WHERE EXTRACT(MONTH FROM p.received_at) = EXTRACT(MONTH FROM CURRENT_DATE)
         AND EXTRACT(YEAR FROM p.received_at) = EXTRACT(YEAR FROM CURRENT_DATE)`),
       db.query("SELECT COALESCE(SUM(total), 0) as total FROM invoices"),
-      db.query(`SELECT COALESCE(SUM(i.total - COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.invoice_id = i.id), 0)), 0) as total
+      db.query(`SELECT COALESCE(SUM(i.total - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0)), 0) as total
         FROM invoices i WHERE i.status != 'paid'`),
       db.query(
         `SELECT COUNT(*) FROM invoices WHERE status != 'paid' AND due_date < CURRENT_DATE`,

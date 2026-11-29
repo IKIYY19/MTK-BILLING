@@ -62,7 +62,7 @@ async function sendReminder(invoice, daysUntilDue) {
     }
 
     // Get customer details
-    const customer = await repo.customers.getById(invoice.customer_id);
+    const customer = await repo.customers.findById(invoice.customer_id);
     if (!customer) {
       console.log(
         `[Cron] Customer not found for invoice ${invoice.invoice_number}`,

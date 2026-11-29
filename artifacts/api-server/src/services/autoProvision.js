@@ -2,6 +2,7 @@ const billing = require("./billingData");
 const radiusSync = require("./radiusSync");
 const mikrotikProvisioning = require("./mikrotikProvisioning");
 const logger = require("../utils/logger");
+const notificationService = require("./notificationService");
 const crypto = require("crypto");
 
 function generatePassword(length = 8) {
@@ -129,7 +130,7 @@ async function reactivateOnPayment(payment) {
 
       await billing.updateSubscription(sub.id, {
         status: 'active',
-        expires_at: newExpiry.toISOString(),
+        end_date: newExpiry.toISOString(),
       });
 
       try {
