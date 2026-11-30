@@ -19,9 +19,17 @@ import {
   RefreshCw,
   ChevronRight,
   Navigation,
+  Save,
+  Plus,
+  Trash2,
+  Pencil,
 } from "lucide-react";
 
 const API = import.meta.env.VITE_API_URL || "/api";
+
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+}[ch]));
 
 // Fix Leaflet's broken default icon paths in Vite/webpack builds
 delete L.Icon.Default.prototype._getIconUrl;
@@ -131,8 +139,15 @@ export function MapView() {
   const mapDivRef     = useRef(null);
   const mapRef        = useRef(null);
   const markersRef    = useRef([]);
+  const shapesRef     = useRef(null);
   const clickMarkerRef = useRef(null);
+  const dataRef       = useRef(null);
+  const fittedRef     = useRef(false);
 
+  const [error, setError]                 = useState("");
+  const [locationTarget, setLocationTarget] = useState(null);
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [actionMessage, setActionMessage] = useState("");
   const [data, setData]                   = useState(null);
   const [loading, setLoading]             = useState(true);
   const [filter, setFilter]               = useState("all");
@@ -142,15 +157,18 @@ export function MapView() {
   const [coordCopied, setCoordCopied]     = useState(false);
   const [sidebarOpen, setSidebarOpen]     = useState(true);
   const [refreshing, setRefreshing]       = useState(false);
+  dataRef.current = data;
 
   // ── Fetch data ─────────────────────────────────────────────────────────────
   const fetchData = useCallback(async () => {
     try {
       const { data: res } = await axios.get(`${API}/advanced/map/data`);
       setData(res);
+      setError("");
     } catch (e) {
       console.error("Map data error:", e);
-      setData({ customers: [], branches: [], towers: [], center: [-1.2921, 36.8219], zoom: 11 });
+      setError(e.response?.data?.error || "Could not load network map data.");
+      setData({ customers: [], branches: [], towers: [], center: [-1.2921, 36.8219], zoom: 10 });
     } finally {
       setLoading(false);
     }
@@ -168,15 +186,17 @@ export function MapView() {
   useEffect(() => {
     if (!data || !mapDivRef.current || mapRef.current) return;
 
-    const center = Array.isArray(data.center)
-      ? data.center
-      : [data.center?.lat ?? -1.2921, data.center?.lng ?? 36.8219];
+    const initial = dataRef.current;
+    const center = Array.isArray(initial?.center)
+      ? initial.center
+      : [-1.2921, 36.8219];
 
     const map = L.map(mapDivRef.current, {
       center,
-      zoom: data.zoom || 11,
+      zoom: initial?.zoom || 10,
       zoomControl: false,
     });
+    shapesRef.current = L.layerGroup().addTo(map);
 
     // Use CartoDB tile servers (more reliable CDN than direct OSM, no API key needed)
     L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
@@ -223,7 +243,20 @@ export function MapView() {
       window.removeEventListener("resize", onResize);
       map.remove();
       mapRef.current = null;
+      shapesRef.current = null;
     };
+  }, []);
+
+  // Fit the map to the real data extent once, instead of showing all Kenya.
+  useEffect(() => {
+    if (!data?.bounds || fittedRef.current || !mapRef.current) {return;}
+    const [[south, west], [north, east]] = data.bounds;
+    if (south === north && west === east) {
+      mapRef.current.setView([south, west], 13);
+    } else {
+      mapRef.current.fitBounds([[south, west], [north, east]], { padding: [60, 60], maxZoom: 13 });
+    }
+    fittedRef.current = true;
   }, [data]);
 
   // ── Re-render markers when data or filter changes ──────────────────────────
@@ -243,11 +276,11 @@ export function MapView() {
       const m = L.marker([b.lat, b.lng], { icon: BRANCH_ICON, title: b.name }).addTo(map);
       m.bindPopup(`
         <div style="font-family:system-ui;min-width:160px">
-          <b style="font-size:13px">🏢 ${b.name}</b>
+          <b style="font-size:13px">🏢 ${escapeHtml(b.name)}</b>
           <div style="font-size:11px;color:#555;margin-top:5px;line-height:1.7">
-            ${b.city ? `<div>📍 ${b.city}</div>` : ""}
+            ${b.city ? `<div>📍 ${escapeHtml(b.city)}</div>` : ""}
+            <div>👥 Clients: <b>${b.customers || 0}</b></div>
             <div>🟢 Active PPPoE: <b>${b.active_pppoe || 0}</b></div>
-            <div>📡 Routers: <b>${b.online_routers || 0}/${b.total_routers || 0}</b></div>
           </div>
         </div>`, { maxWidth: 220 });
       markersRef.current.push(m);
@@ -258,7 +291,7 @@ export function MapView() {
       const m = L.marker([t.lat, t.lng], { icon: TOWER_ICON, title: t.name }).addTo(map);
       m.bindPopup(`
         <div style="font-family:system-ui;min-width:150px">
-          <b style="font-size:13px">📡 ${t.name}</b>
+          <b style="font-size:13px">📡 ${escapeHtml(t.name)}</b>
           <div style="font-size:11px;color:#555;margin-top:5px;line-height:1.7">
             <div>👥 Clients: <b>${t.customer_count || 0}</b></div>
             ${t.height ? `<div>📏 Height: <b>${t.height}m</b></div>` : ""}
@@ -267,7 +300,15 @@ export function MapView() {
       markersRef.current.push(m);
     });
 
-    const filtered = filter === "all" ? customers : customers.filter((c) => c.status === filter);
+    const needle = search.trim().toLowerCase();
+    const filtered = customers.filter((c) => {
+      const statusMatch = filter === "all" || c.status === filter;
+      const searchMatch = !needle ||
+        String(c.name || "").toLowerCase().includes(needle) ||
+        String(c.phone || "").includes(needle) ||
+        String(c.plan || "").toLowerCase().includes(needle);
+      return statusMatch && searchMatch;
+    });
     filtered.filter((c) => c.lat != null && c.lng != null).forEach((customer) => {
       const col = STATUS_COLORS[customer.status] || STATUS_COLORS.active;
       const m = L.marker([customer.lat, customer.lng], {
@@ -277,11 +318,11 @@ export function MapView() {
 
       m.bindPopup(`
         <div style="font-family:system-ui;min-width:170px">
-          <b style="font-size:13px">${customer.name}</b>
+          <b style="font-size:13px">${escapeHtml(customer.name)}</b>
           <div style="font-size:11px;color:#555;margin-top:5px;line-height:1.8">
             <div>Status: <span style="color:${col.fill};font-weight:600">${col.label}</span></div>
-            <div>Plan: <b>${customer.plan || "—"}</b></div>
-            <div>Phone: ${customer.phone || "—"}</div>
+            <div>Plan: <b>${escapeHtml(customer.plan || "—")}</b></div>
+            <div>Phone: ${escapeHtml(customer.phone || "—")}</div>
             <div style="margin-top:5px;font-size:10px;color:#999">
               ${parseFloat(customer.lat).toFixed(5)}, ${parseFloat(customer.lng).toFixed(5)}
             </div>
@@ -297,7 +338,35 @@ export function MapView() {
 
       markersRef.current.push(m);
     });
-  }, [data, filter]);
+
+    const shapes = shapesRef.current;
+    if (!shapes) {return;}
+    shapes.clearLayers();
+
+    towers.forEach((t) => {
+      if (t.lat == null || t.lng == null) {return;}
+      const origin = [Number(t.lat), Number(t.lng)];
+      const radius = Math.max(Number(t.coverage_radius) || 0, 0);
+      if (radius > 0) {
+        L.circle(origin, { radius, color: "#8b5cf6", weight: 1, fillOpacity: 0.05 }).addTo(shapes);
+      }
+      filtered.filter((c) => c.lat != null && c.lng != null).forEach((c) => {
+        const point = [Number(c.lat), Number(c.lng)];
+        if (radius === 0 || L.latLng(origin).distanceTo(point) <= radius) {
+          L.polyline([origin, point], { color: "#8b5cf6", weight: 1, opacity: 0.35 }).addTo(shapes);
+        }
+      });
+    });
+
+    branches.forEach((b) => {
+      if (b.lat == null || b.lng == null) {return;}
+      const origin = [Number(b.lat), Number(b.lng)];
+      filtered.filter((c) => c.branch_id && c.branch_id === b.id && c.lat != null && c.lng != null)
+        .forEach((c) => {
+          L.polyline([origin, [Number(c.lat), Number(c.lng)]], { color: "#3b82f6", weight: 1, opacity: 0.4 }).addTo(shapes);
+        });
+    });
+  }, [data, filter, search]);
 
   useEffect(() => { renderMarkers(); }, [renderMarkers]);
 
@@ -307,6 +376,100 @@ export function MapView() {
     setClickedCoords(null);
     if (customer.lat && customer.lng && mapRef.current) {
       mapRef.current.flyTo([customer.lat, customer.lng], 16, { duration: 1 });
+    }
+  };
+
+  // ── Save a clicked location onto the selected customer ───────────────────
+  const saveLocation = async () => {
+    if (!locationTarget || !clickedCoords) {return;}
+    setSavingLocation(true);
+    try {
+      const lat = Number(clickedCoords.lat);
+      const lng = Number(clickedCoords.lng);
+      await axios.put(`${API}/advanced/map/customer/${locationTarget.id}`, { lat, lng });
+      setData((prev) => ({
+        ...prev,
+        customers: (prev?.customers || []).map((c) =>
+          c.id === locationTarget.id ? { ...c, lat, lng } : c),
+      }));
+      setActionMessage(`Location saved for ${locationTarget.name}`);
+      setLocationTarget(null);
+      setClickedCoords(null);
+      if (clickMarkerRef.current) {clickMarkerRef.current.remove(); clickMarkerRef.current = null;}
+      setTimeout(() => setActionMessage(""), 4000);
+    } catch (e) {
+      setError(e.response?.data?.error || "Could not save the location");
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const clearLocation = async () => {
+    if (!selectedCustomer) {return;}
+    try {
+      await axios.put(`${API}/advanced/map/customer/${selectedCustomer.id}`, { lat: null, lng: null });
+      setData((prev) => ({
+        ...prev,
+        customers: (prev?.customers || []).map((c) =>
+          c.id === selectedCustomer.id ? { ...c, lat: null, lng: null } : c),
+      }));
+      setSelectedCustomer(null);
+      setActionMessage("Location cleared");
+      setTimeout(() => setActionMessage(""), 4000);
+    } catch (e) {
+      setError(e.response?.data?.error || "Could not clear the location");
+    }
+  };
+
+  const addInfrastructure = async (type) => {
+    if (!clickedCoords) {return;}
+    const name = window.prompt(type === "branch" ? "Branch name" : "Tower name");
+    if (!name) {return;}
+    try {
+      const lat = Number(clickedCoords.lat);
+      const lng = Number(clickedCoords.lng);
+      if (type === "branch") {
+        await axios.post(`${API}/features/branches`, { name, city: "", status: "active", lat, lng });
+      } else {
+        await axios.post(`${API}/advanced/map/towers`, { name, status: "active", lat, lng, coverage_radius: 5000 });
+      }
+      setActionMessage(`${type === "branch" ? "Branch" : "Tower"} added`);
+      setClickedCoords(null);
+      if (clickMarkerRef.current) {clickMarkerRef.current.remove(); clickMarkerRef.current = null;}
+      await fetchData();
+      setTimeout(() => setActionMessage(""), 4000);
+    } catch (e) {
+      setError(e.response?.data?.error || `Could not add ${type}`);
+    }
+  };
+
+  const editInfrastructure = async (type, item) => {
+    const name = window.prompt("Name", item.name);
+    if (!name) {return;}
+    try {
+      if (type === "branch") {
+        await axios.put(`${API}/features/branches/${item.id}`, { name, city: item.city || "" });
+      } else {
+        const radius = Number(window.prompt("Coverage radius (metres)", item.coverage_radius || 5000));
+        await axios.put(`${API}/advanced/map/towers/${item.id}`, {
+          name,
+          coverage_radius: Number.isFinite(radius) && radius > 0 ? radius : item.coverage_radius,
+        });
+      }
+      await fetchData();
+    } catch (e) {
+      setError(e.response?.data?.error || `Could not update ${type}`);
+    }
+  };
+
+  const deleteInfrastructure = async (type, id) => {
+    if (!window.confirm(`Delete this ${type}?`)) {return;}
+    try {
+      if (type === "branch") await axios.delete(`${API}/features/branches/${id}`);
+      else await axios.delete(`${API}/advanced/map/towers/${id}`);
+      await fetchData();
+    } catch (e) {
+      setError(e.response?.data?.error || `Could not delete ${type}`);
     }
   };
 
@@ -387,6 +550,36 @@ export function MapView() {
           <StatCard icon={Wifi}          label="Suspended" value={stats.suspended} color={STATUS_COLORS.suspended} onClick={() => setFilter(filter === "suspended" ? "all" : "suspended")} active={filter === "suspended"} />
         </div>
 
+        {/* Infrastructure management */}
+        <div className="px-3 py-2 border-b border-slate-800 flex-shrink-0 max-h-32 overflow-y-auto">
+          {(data?.branches || []).map((b) => (
+            <div key={b.id} className="flex items-center justify-between text-[10px] text-slate-400 py-0.5">
+              <span className="truncate">🏢 {b.name}</span>
+              <span className="flex gap-1">
+                <button onClick={() => editInfrastructure("branch", b)} className="text-slate-500 hover:text-indigo-300" title="Edit branch">
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button onClick={() => deleteInfrastructure("branch", b.id)} className="text-slate-500 hover:text-red-400" title="Delete branch">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </span>
+            </div>
+          ))}
+          {(data?.towers || []).map((t) => (
+            <div key={t.id} className="flex items-center justify-between text-[10px] text-slate-400 py-0.5">
+              <span className="truncate">📡 {t.name}</span>
+              <span className="flex gap-1">
+                <button onClick={() => editInfrastructure("tower", t)} className="text-slate-500 hover:text-indigo-300" title="Edit tower">
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button onClick={() => deleteInfrastructure("tower", t.id)} className="text-slate-500 hover:text-red-400" title="Delete tower">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </span>
+            </div>
+          ))}
+        </div>
+
         {/* Infrastructure */}
         <div className="px-3 py-2 border-b border-slate-800 flex gap-3 flex-shrink-0">
           <div className="flex items-center gap-1.5">
@@ -463,6 +656,16 @@ export function MapView() {
       {/* ── Map area ────────────────────────────────────────────────────── */}
       <div className="flex-1 relative" style={{ minWidth: 0, minHeight: 0, height: "100%" }}>
 
+        {(error || actionMessage) && (
+          <div className={`absolute top-3 left-1/2 -translate-x-1/2 z-[600] px-4 py-2 rounded-lg text-xs shadow-lg max-w-[80%] ${
+            error ? "bg-red-500/90 text-white" : "bg-emerald-500/90 text-white"}`}>
+            <span>{error || actionMessage}</span>
+            {error && (
+              <button onClick={() => setError("")} className="ml-3 font-bold">×</button>
+            )}
+          </div>
+        )}
+
         {/* Sidebar toggle */}
         <button
           onClick={() => setSidebarOpen(!sidebarOpen)}
@@ -484,7 +687,9 @@ export function MapView() {
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-1.5">
                 <Navigation className="w-3.5 h-3.5 text-amber-400" />
-                <span className="text-xs text-amber-400 font-semibold">Clicked Location</span>
+                <span className="text-xs text-amber-400 font-semibold">
+                  {locationTarget ? `Set location: ${locationTarget.name}` : "Clicked Location"}
+                </span>
               </div>
               <button
                 onClick={() => {
@@ -500,10 +705,14 @@ export function MapView() {
               {clickedCoords.lat},<br />{clickedCoords.lng}
             </p>
             <button
-              onClick={() => {
-                navigator.clipboard.writeText(`${clickedCoords.lat}, ${clickedCoords.lng}`);
-                setCoordCopied(true);
-                setTimeout(() => setCoordCopied(false), 2000);
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(`${clickedCoords.lat}, ${clickedCoords.lng}`);
+                  setCoordCopied(true);
+                  setTimeout(() => setCoordCopied(false), 2000);
+                } catch {
+                  setError("Clipboard is unavailable on this connection");
+                }
               }}
               className={`w-full flex items-center justify-center gap-1.5 text-xs py-1.5 rounded-lg transition-all
                 ${coordCopied
@@ -513,7 +722,29 @@ export function MapView() {
               {coordCopied ? <CheckCheck className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
               {coordCopied ? "Copied!" : "Copy Coordinates"}
             </button>
-            <p className="text-[10px] text-slate-500 mt-2 text-center">Use these to set a client&apos;s location</p>
+            {locationTarget && (
+              <button
+                onClick={saveLocation}
+                disabled={savingLocation}
+                className="w-full mt-2 flex items-center justify-center gap-1.5 text-xs py-1.5 rounded-lg bg-indigo-600 text-white disabled:opacity-50"
+              >
+                <Save className="w-3 h-3" />
+                {savingLocation ? "Saving…" : "Save location"}
+              </button>
+            )}
+            {!locationTarget && (
+              <div className="flex gap-2 mt-2">
+                <button onClick={() => addInfrastructure("branch")} className="flex-1 flex items-center justify-center gap-1 text-[10px] py-1.5 rounded-lg bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                  <Plus className="w-3 h-3" /> Branch
+                </button>
+                <button onClick={() => addInfrastructure("tower")} className="flex-1 flex items-center justify-center gap-1 text-[10px] py-1.5 rounded-lg bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  <Plus className="w-3 h-3" /> Tower
+                </button>
+              </div>
+            )}
+            <p className="text-[10px] text-slate-500 mt-2 text-center">
+              {locationTarget ? "Click Save to authorise this location" : "Select a client first to set their location"}
+            </p>
           </div>
         )}
 
@@ -564,6 +795,26 @@ export function MapView() {
               )}
             </div>
 
+            {selectedCustomer.lat && selectedCustomer.lng && (
+              <button
+                onClick={clearLocation}
+                className="w-full flex items-center justify-center gap-2 bg-slate-700/60 text-slate-300 border border-slate-600 text-xs font-medium py-2 rounded-xl transition-colors mb-2"
+              >
+                <X className="w-3.5 h-3.5" />
+                Clear location
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setLocationTarget(selectedCustomer);
+                setSelectedCustomer(null);
+                setActionMessage("Click anywhere on the map to place this client");
+              }}
+              className="w-full flex items-center justify-center gap-2 bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-medium py-2 rounded-xl transition-colors mb-2"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              Set location on map
+            </button>
             <button
               onClick={() => navigate(`/billing-customers/${selectedCustomer.id}`)}
               className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium py-2 rounded-xl transition-colors"
@@ -576,10 +827,16 @@ export function MapView() {
 
         {/* No locations hint — small corner badge, does NOT block the map */}
         {stats.withLocation === 0 && (
-          <div className="absolute bottom-4 right-4 z-[500] bg-slate-900/90 backdrop-blur border border-slate-700 rounded-xl px-3 py-2 flex items-center gap-2 shadow-lg max-w-xs">
-            <MapPin className="w-4 h-4 text-indigo-400 flex-shrink-0" />
-            <p className="text-slate-400 text-xs">
-              No client pins yet — click the map to get coordinates.
+          <div className="absolute bottom-4 right-4 z-[500] bg-slate-900/95 backdrop-blur border border-indigo-500/30 rounded-xl p-4 shadow-lg w-72">
+            <div className="flex items-center gap-2 mb-2">
+              <MapPin className="w-4 h-4 text-indigo-400" />
+              <span className="text-white text-xs font-semibold">Set up your map</span>
+            </div>
+            <p className="text-slate-400 text-[11px] leading-relaxed mb-2">
+              Pick a client from the list, click <span className="text-white">Set location on map</span>, then click the map to place them.
+            </p>
+            <p className="text-slate-500 text-[10px] leading-relaxed">
+              To add a tower or branch: click the map, enter a name, then use the Add buttons.
             </p>
           </div>
         )}

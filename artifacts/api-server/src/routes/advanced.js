@@ -4,12 +4,28 @@
 
 const express = require("express");
 const router = express.Router();
+const mapRouter = express.Router();
 const multer = require("multer");
 const { v4: uuidv4 } = require("uuid");
 const walletStore = require("../db/walletStore");
 const backupStore = require("../db/backupStore");
 const billingData = require("../services/billingData");
 const { triggerMessage } = require("./sms");
+const { ROLES } = require("../middleware/auth");
+
+const memoryTowers = [];
+const memoryTopologies = [];
+const mapDb = () => (global.dbAvailable ? global.db : null);
+const mapTenantId = (req) => req.user?.tenant_id || "00000000-0000-0000-0000-000000000001";
+
+mapRouter.use((req, res, next) => {
+  if (!req.user) {return res.status(401).json({ error: "Authentication required" });}
+  const allowed = [ROLES.ADMIN, ROLES.STAFF, ROLES.TECHNICIAN, ROLES.RESELLER];
+  if (!allowed.includes(req.user.role)) {
+    return res.status(403).json({ error: "Insufficient permissions" });
+  }
+  next();
+});
 
 // Configure multer for file uploads
 const upload = multer({
@@ -89,7 +105,7 @@ router.post("/wallet/daily-run", async (req, res) => {
 // MAP / GIS
 // ═══════════════════════════════════════
 
-router.get("/map/data", async (req, res) => {
+mapRouter.get("/map/data", async (req, res) => {
   try {
     const db = global.dbAvailable ? global.db : require("../db/memory");
     const billing = require("../db/billingStore");
@@ -99,7 +115,11 @@ router.get("/map/data", async (req, res) => {
     let branches = [];
     if (global.dbAvailable) {
       const branchResult = await db.query(
-        "SELECT * FROM branches ORDER BY name",
+        `SELECT b.*,
+          (SELECT COUNT(*) FROM customers c WHERE c.branch_id::text = b.id) AS customer_count,
+          (SELECT COUNT(*) FROM subscriptions s JOIN customers c ON c.id = s.customer_id
+           WHERE c.branch_id::text = b.id AND s.status = 'active') AS live_active_pppoe
+         FROM branches b ORDER BY b.name`,
       );
       branches = branchResult.rows.map((b) => ({
         id: b.id,
@@ -109,7 +129,8 @@ router.get("/map/data", async (req, res) => {
         lng: parseFloat(b.lng),
         city: b.city,
         status: b.status,
-        active_pppoe: b.active_pppoe || 0,
+        active_pppoe: Number(b.live_active_pppoe || 0),
+        customers: Number(b.customer_count || 0),
         online_routers: b.online_routers || 0,
         total_routers: b.total_routers || 0,
       }));
@@ -220,30 +241,209 @@ router.get("/map/data", async (req, res) => {
       ...customers.map((c) => c.lng),
       ...towers.map((t) => t.lng),
     ];
-    const centerLat =
-      allLats.length > 0
-        ? allLats.reduce((a, b) => a + b, 0) / allLats.length
-        : -1.2921;
-    const centerLng =
-      allLngs.length > 0
-        ? allLngs.reduce((a, b) => a + b, 0) / allLngs.length
-        : 36.8219;
+    const validLats = allLats.filter((v) => Number.isFinite(v));
+    const validLngs = allLngs.filter((v) => Number.isFinite(v));
+    const centerLat = validLats.length > 0
+      ? validLats.reduce((a, b) => a + b, 0) / validLats.length
+      : -1.2921;
+    const centerLng = validLngs.length > 0
+      ? validLngs.reduce((a, b) => a + b, 0) / validLngs.length
+      : 36.8219;
+    const bounds = validLats.length > 0 && validLngs.length > 0
+      ? [
+          [Math.min(...validLats), Math.min(...validLngs)],
+          [Math.max(...validLats), Math.max(...validLngs)],
+        ]
+      : null;
 
-    res.json({ branches, customers, towers, center: [centerLat, centerLng], zoom: 10 });
+    res.json({ branches, customers, towers, center: [centerLat, centerLng], zoom: 10, bounds });
   } catch (e) {
     console.error("Map data error:", e);
     res.status(500).json({ error: e.message });
   }
 });
 
-router.put("/map/customer/:id", async (req, res) => {
-  const customer = await billingData.getCustomerById(req.params.id);
-  if (!customer) {return res.status(404).json({ error: "Customer not found" });}
+mapRouter.put("/map/customer/:id", async (req, res) => {
+  try {
+    const { lat, lng } = req.body || {};
+    const existing = await billingData.getCustomerById(req.params.id);
+    if (!existing) {return res.status(404).json({ error: "Customer not found" });}
 
-  if (req.body.lat !== undefined) {customer.lat = req.body.lat;}
-  if (req.body.lng !== undefined) {customer.lng = req.body.lng;}
+    if (lat === null || lng === null || lat === "" || lng === "") {
+      if (global.db) {
+        await global.db.query(
+          "UPDATE customers SET lat = NULL, lng = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+          [req.params.id],
+        );
+      } else {
+        await billingData.updateCustomer(req.params.id, { lat: null, lng: null });
+      }
+      return res.json(await billingData.getCustomerById(req.params.id));
+    }
 
-  res.json(customer);
+    const latitude = Number(lat);
+    const longitude = Number(lng);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
+        latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return res.status(400).json({ error: "Valid lat and lng are required" });
+    }
+    const customer = await billingData.updateCustomer(req.params.id, { lat: latitude, lng: longitude });
+    if (!customer) {return res.status(404).json({ error: "Customer not found" });}
+    res.json(customer);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+function validMapPoint(lat, lng) {
+  const a = Number(lat);
+  const b = Number(lng);
+  return Number.isFinite(a) && Number.isFinite(b) && a >= -90 && a <= 90 && b >= -180 && b <= 180;
+}
+
+mapRouter.get("/map/towers", async (req, res) => {
+  try {
+    const db = mapDb();
+    if (!db) {return res.json(memoryTowers);}
+    const result = await db.query("SELECT * FROM towers ORDER BY name");
+    res.json(result.rows);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.post("/map/towers", async (req, res) => {
+  try {
+    const { name, lat, lng, height, coverage_radius, status } = req.body || {};
+    if (!name || !validMapPoint(lat, lng)) {
+      return res.status(400).json({ error: "name, valid lat and lng are required" });
+    }
+    const values = [name, Number(lat), Number(lng), height || null, coverage_radius || 5000, status || "active", mapTenantId(req)];
+    const db = mapDb();
+    if (!db) {
+      const tower = { id: uuidv4(), name, lat: Number(lat), lng: Number(lng), height: height || null, coverage_radius: coverage_radius || 5000, status: status || "active", tenant_id: values[6] };
+      memoryTowers.push(tower);
+      return res.status(201).json(tower);
+    }
+    const result = await db.query(
+      `INSERT INTO towers (name, lat, lng, height, coverage_radius, status, tenant_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, values,
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.put("/map/towers/:id", async (req, res) => {
+  try {
+    const db = mapDb();
+    const current = db
+      ? (await db.query("SELECT * FROM towers WHERE id = $1", [req.params.id])).rows[0]
+      : memoryTowers.find((t) => t.id === req.params.id);
+    if (!current) {return res.status(404).json({ error: "Tower not found" });}
+    const merged = { ...current, ...(req.body || {}), id: current.id };
+    if (!validMapPoint(merged.lat, merged.lng)) {
+      return res.status(400).json({ error: "Valid lat and lng are required" });
+    }
+    if (!db) {
+      Object.assign(current, merged);
+      return res.json(current);
+    }
+    const result = await db.query(
+      `UPDATE towers SET name=$1, lat=$2, lng=$3, height=$4, coverage_radius=$5, status=$6
+       WHERE id=$7 RETURNING *`,
+      [merged.name, Number(merged.lat), Number(merged.lng), merged.height || null,
+       merged.coverage_radius || 5000, merged.status || "active", current.id],
+    );
+    res.json(result.rows[0]);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.delete("/map/towers/:id", async (req, res) => {
+  try {
+    const db = mapDb();
+    if (!db) {
+      const idx = memoryTowers.findIndex((t) => t.id === req.params.id);
+      if (idx === -1) {return res.status(404).json({ error: "Tower not found" });}
+      memoryTowers.splice(idx, 1);
+      return res.json({ success: true });
+    }
+    const result = await db.query("DELETE FROM towers WHERE id = $1 RETURNING id", [req.params.id]);
+    if (result.rows.length === 0) {return res.status(404).json({ error: "Tower not found" });}
+    res.json({ success: true });
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.get("/map/topologies", async (req, res) => {
+  try {
+    const db = mapDb();
+    if (!db) {return res.json(memoryTopologies);}
+    const result = await db.query("SELECT id, name, updated_at FROM network_topologies ORDER BY updated_at DESC");
+    res.json(result.rows);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.get("/map/topologies/:id", async (req, res) => {
+  try {
+    const db = mapDb();
+    const topology = db
+      ? (await db.query("SELECT * FROM network_topologies WHERE id = $1", [req.params.id])).rows[0]
+      : memoryTopologies.find((t) => t.id === req.params.id);
+    if (!topology) {return res.status(404).json({ error: "Topology not found" });}
+    res.json(topology);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.post("/map/topologies", async (req, res) => {
+  try {
+    const { name, data } = req.body || {};
+    if (!name || !data) {return res.status(400).json({ error: "name and data are required" });}
+    const db = mapDb();
+    if (!db) {
+      const topology = { id: uuidv4(), name, data, tenant_id: mapTenantId(req), updated_at: new Date().toISOString() };
+      memoryTopologies.push(topology);
+      return res.status(201).json(topology);
+    }
+    const result = await db.query(
+      `INSERT INTO network_topologies (name, data, tenant_id) VALUES ($1, $2::jsonb, $3) RETURNING *`,
+      [name, JSON.stringify(data), mapTenantId(req)],
+    );
+    res.status(201).json(result.rows[0]);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.put("/map/topologies/:id", async (req, res) => {
+  try {
+    const { name, data } = req.body || {};
+    const db = mapDb();
+    if (!db) {
+      const topology = memoryTopologies.find((t) => t.id === req.params.id);
+      if (!topology) {return res.status(404).json({ error: "Topology not found" });}
+      if (name) topology.name = name;
+      if (data) topology.data = data;
+      topology.updated_at = new Date().toISOString();
+      return res.json(topology);
+    }
+    const existing = (await db.query("SELECT * FROM network_topologies WHERE id = $1", [req.params.id])).rows[0];
+    if (!existing) {return res.status(404).json({ error: "Topology not found" });}
+    const result = await db.query(
+      `UPDATE network_topologies SET name=$1, data=$2::jsonb, updated_at=CURRENT_TIMESTAMP WHERE id=$3 RETURNING *`,
+      [name || existing.name, JSON.stringify(data || existing.data), req.params.id],
+    );
+    res.json(result.rows[0]);
+  } catch (e) {res.status(500).json({ error: e.message });}
+});
+
+mapRouter.delete("/map/topologies/:id", async (req, res) => {
+  try {
+    const db = mapDb();
+    if (!db) {
+      const idx = memoryTopologies.findIndex((t) => t.id === req.params.id);
+      if (idx === -1) {return res.status(404).json({ error: "Topology not found" });}
+      memoryTopologies.splice(idx, 1);
+      return res.json({ success: true });
+    }
+    const result = await db.query("DELETE FROM network_topologies WHERE id=$1 RETURNING id", [req.params.id]);
+    if (result.rows.length === 0) {return res.status(404).json({ error: "Topology not found" });}
+    res.json({ success: true });
+  } catch (e) {res.status(500).json({ error: e.message });}
 });
 
 // ═══════════════════════════════════════
@@ -437,4 +637,5 @@ router.post("/backup/restore/:id", async (req, res) => {
   }
 });
 
+router.mapRouter = mapRouter;
 module.exports = router;

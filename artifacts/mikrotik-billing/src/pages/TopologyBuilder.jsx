@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import axios from 'axios';
 import {
   Router, Monitor, Server, Network, Wifi, Globe, Shield,
   Plus, Trash2, Download, Code, Settings, X, ArrowRight,
@@ -7,6 +8,8 @@ import {
 } from 'lucide-react';
 import { TopologyConfigGenerator } from '../utils/topologyGenerator';
 import { useToast } from '../hooks/useToast';
+
+const API = import.meta.env.VITE_API_URL || '/api';
 
 // Node types available in the palette
 const NODE_TYPES = [
@@ -48,6 +51,7 @@ export function TopologyBuilder() {
   const [panStart, setPanStart] = useState({ x: 0, y: 0 });
   const [generatedScript, setGeneratedScript] = useState('');
   const [showScript, setShowScript] = useState(false);
+  const [currentTopologyId, setCurrentTopologyId] = useState(null);
 
   const svgRef = useRef(null);
   const canvasRef = useRef(null);
@@ -198,42 +202,57 @@ export function TopologyBuilder() {
     }
   };
 
-  // Save topology
-  const saveTopology = () => {
-    const data = JSON.stringify({ nodes, connections }, null, 2);
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `topology-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  // Save topology to the server
+  const saveTopology = async () => {
+    const name = window.prompt('Topology name', 'Network topology');
+    if (!name) {return;}
+    try {
+      const payload = { name, data: { nodes, connections } };
+      const res = currentTopologyId
+        ? await axios.put(`${API}/advanced/map/topologies/${currentTopologyId}`, payload)
+        : await axios.post(`${API}/advanced/map/topologies`, payload);
+      setCurrentTopologyId(res.data.id);
+      success('Topology Saved', `${name} saved to the server.`);
+    } catch (err) {
+      error('Save Failed', err.response?.data?.error || err.message);
+    }
   };
 
-  // Load topology
-  const loadTopology = () => {
-    const input = document.createElement('input');
-    input.type = 'file';
-    input.accept = '.json';
-    input.onchange = (e) => {
-      const file = e.target.files[0];
-      if (file) {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          try {
-            const data = JSON.parse(ev.target.result);
-            setNodes(data.nodes || []);
-            setConnections(data.connections || []);
-            const nodeCount = (data.nodes || []).length;
-            success('Topology Loaded', `Loaded ${nodeCount} node(s) from file.`);
-          } catch (err) {
-            error('Invalid File', 'The selected file is not a valid topology JSON.');
-          }
-        };
-        reader.readAsText(file);
+  const deleteTopology = async () => {
+    if (!currentTopologyId) {
+      info('No Saved Topology', 'Load a saved topology before deleting it.');
+      return;
+    }
+    if (!window.confirm('Delete this saved topology?')) {return;}
+    try {
+      await axios.delete(`${API}/advanced/map/topologies/${currentTopologyId}`);
+      setCurrentTopologyId(null);
+      success('Topology Deleted', 'The saved topology was removed.');
+    } catch (err) {
+      error('Delete Failed', err.response?.data?.error || err.message);
+    }
+  };
+
+  // Load a saved topology from the server
+  const loadTopology = async () => {
+    try {
+      const { data: list } = await axios.get(`${API}/advanced/map/topologies`);
+      if (!Array.isArray(list) || list.length === 0) {
+        info('No Saved Topologies', 'Save a topology before trying to load one.');
+        return;
       }
-    };
-    input.click();
+      const choice = window.prompt(`Load topology:\n${list.map((t, i) => `${i + 1}. ${t.name}`).join('\n')}\n\nEnter number`, '1');
+      const index = Number(choice) - 1;
+      const chosen = list[index];
+      if (!chosen) {return;}
+      const { data } = await axios.get(`${API}/advanced/map/topologies/${chosen.id}`);
+      setNodes(data.data?.nodes || []);
+      setConnections(data.data?.connections || []);
+      setCurrentTopologyId(data.id);
+      success('Topology Loaded', `Loaded ${data.name}.`);
+    } catch (err) {
+      error('Load Failed', err.response?.data?.error || err.message);
+    }
   };
 
   // Keyboard shortcuts
@@ -358,6 +377,9 @@ export function TopologyBuilder() {
           </button>
           <button onClick={saveTopology} className="bg-slate-700 hover:bg-slate-600 text-white px-3 py-1.5 rounded text-sm flex items-center gap-1">
             <Save className="w-4 h-4" /> Save
+          </button>
+          <button onClick={deleteTopology} className="bg-slate-700 hover:bg-red-600 text-white px-3 py-1.5 rounded text-sm flex items-center gap-1">
+            <Trash2 className="w-4 h-4" /> Delete saved
           </button>
           <button onClick={clearCanvas} className="bg-slate-700 hover:bg-red-600 text-white px-3 py-1.5 rounded text-sm flex items-center gap-1">
             <Trash2 className="w-4 h-4" /> Clear

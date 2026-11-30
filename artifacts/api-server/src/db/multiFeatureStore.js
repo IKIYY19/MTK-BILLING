@@ -181,6 +181,18 @@ async function updateBranch(id, data) {
   return _branches[idx];
 }
 
+async function deleteBranch(id) {
+  const db = getDb();
+  if (db) {
+    const result = await db.query("DELETE FROM branches WHERE id = $1 RETURNING id", [id]);
+    return result.rows.length > 0;
+  }
+  const idx = _branches.findIndex((b) => b.id === id);
+  if (idx === -1) {return false;}
+  _branches.splice(idx, 1);
+  return true;
+}
+
 // ─── Agents ───
 async function getAgents() {
   const db = getDb();
@@ -357,6 +369,7 @@ module.exports = {
   deleteAgent,
   createBranch,
   updateBranch,
+  deleteBranch,
   updateGraceConfig,
   // Ephemeral in-memory-only exports
   vouchers,

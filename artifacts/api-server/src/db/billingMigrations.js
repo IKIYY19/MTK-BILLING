@@ -725,6 +725,17 @@ const billingMigrations = [
   // Plan validity with hour/minute precision.
   `ALTER TABLE service_plans ADD COLUMN IF NOT EXISTS validity_hours INTEGER DEFAULT 0`,
   `ALTER TABLE service_plans ADD COLUMN IF NOT EXISTS validity_minutes INTEGER DEFAULT 0`,
+
+  // Saved network topologies
+  `CREATE TABLE IF NOT EXISTS network_topologies (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(255) NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    tenant_id UUID,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_network_topologies_tenant ON network_topologies(tenant_id)`,
 ];
 
 async function runBillingMigrations(db) {

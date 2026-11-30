@@ -109,6 +109,7 @@ const DEFAULT_FEATURE_ACCESS = {
     "monitoring",
     "bandwidth",
     "load-balancing",
+    "network-map",
   ],
   [ROLES.RESELLER]: [
     "dashboard",
@@ -119,6 +120,7 @@ const DEFAULT_FEATURE_ACCESS = {
     "invoices",
     "payments",
     "wallet",
+    "network-map",
   ],
   [ROLES.CUSTOMER]: [],
 };

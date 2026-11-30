@@ -776,11 +776,13 @@ const startServer = async () => {
       req.customerId = customerIdentity.customerId;
       next();
     }, customerPortalRouter);
+    const advancedRoutes = require("./routes/advanced");
+    app.use("/api/advanced", authenticate, advancedRoutes.mapRouter);
     app.use(
       "/api/advanced",
       authenticate,
       requireRole(ROLES.ADMIN),
-      require("./routes/advanced"),
+      advancedRoutes,
     );
     app.use("/api/inventory", authenticate, require("./routes/inventory"));
     app.use("/api/analytics", authenticate, require("./routes/analytics"));

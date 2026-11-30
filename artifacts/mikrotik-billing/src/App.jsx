@@ -58,6 +58,7 @@ const FinancialReports = lazy(() => import("./pages/billing/FinancialReports").t
 const AgingReport = lazy(() => import("./pages/billing/AgingReport").then(m => ({ default: m.AgingReport })));
 const WhatsAppPage = lazy(() => import("./pages/billing/WhatsAppPage").then(m => ({ default: m.WhatsAppPage })));
 const MapView = lazy(() => import("./pages/billing/MapView").then(m => ({ default: m.MapView })));
+const TopologyBuilder = lazy(() => import("./pages/TopologyBuilder").then(m => ({ default: m.TopologyBuilder })));
 const WalletPage = lazy(() => import("./pages/billing/WalletPage").then(m => ({ default: m.WalletPage })));
 const MpesaReconcile = lazy(() => import("./pages/MpesaReconcile").then(m => ({ default: m.MpesaReconcile })));
 const BackupPage = lazy(() => import("./pages/billing/BackupPage").then(m => ({ default: m.BackupPage })));
@@ -276,7 +277,22 @@ function App() {
                         <Route path="/billing-sms" element={<SMSPage />} />
                         <Route path="/billing-whatsapp" element={<WhatsAppPage />} />
                         <Route path="/billing-messaging" element={<MessagingPage />} />
-                        <Route path="/billing-map" element={<MapView />} />
+                        <Route
+                          path="/billing-map"
+                          element={
+                            <ProtectedRoute feature="network-map">
+                              <MapView />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/topology"
+                          element={
+                            <ProtectedRoute feature="network-map">
+                              <TopologyBuilder />
+                            </ProtectedRoute>
+                          }
+                        />
                         <Route path="/billing-wallet" element={<WalletPage />} />
                         <Route
                           path="/merge-customers"

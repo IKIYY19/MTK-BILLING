@@ -224,6 +224,13 @@ const featureAccessStore = {
     "vouchers",
     "tickets",
   ],
+  technician: [
+    "dashboard",
+    "monitoring",
+    "bandwidth",
+    "load-balancing",
+    "network-map",
+  ],
   reseller: [
     "dashboard",
     "billing",
@@ -233,6 +240,7 @@ const featureAccessStore = {
     "invoices",
     "payments",
     "wallet",
+    "network-map",
   ],
   customer: [],
 };

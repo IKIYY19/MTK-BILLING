@@ -49,6 +49,7 @@ const tenantTables = [
   "dns_adblock_sync_logs",
   "dns_adblock_source_history",
   "grace_period_config",
+  "network_topologies",
 ];
 
 // Tables whose pre-existing NULL tenant rows belong to the default tenant.
@@ -72,6 +73,7 @@ const backfillTables = [
   "captive_hotspot_sessions",
   "captive_hotspot_events",
   "grace_period_config",
+  "network_topologies",
 ];
 
 // Tables without their own tenant_id are scoped through a parent row.
@@ -121,6 +123,8 @@ const rlsMigrations = [
   `CREATE INDEX IF NOT EXISTS idx_hotspot_vouchers_tenant ON hotspot_vouchers(tenant_id)`,
   `ALTER TABLE grace_period_config ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE`,
   `CREATE INDEX IF NOT EXISTS idx_grace_period_config_tenant ON grace_period_config(tenant_id)`,
+  `ALTER TABLE network_topologies ADD COLUMN IF NOT EXISTS tenant_id UUID REFERENCES tenants(id) ON DELETE CASCADE`,
+  `CREATE INDEX IF NOT EXISTS idx_network_topologies_tenant_id ON network_topologies(tenant_id)`,
 
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_tenants_domain_unique ON tenants(domain) WHERE domain IS NOT NULL AND domain != ''`,
   `CREATE INDEX IF NOT EXISTS idx_tenants_slug ON tenants(slug)`,

@@ -46,6 +46,26 @@ router.post("/branches", async (req, res) => {
   }
 });
 
+router.put("/branches/:id", async (req, res) => {
+  try {
+    const branch = await multiStore.updateBranch(req.params.id, req.body);
+    if (!branch) {return res.status(404).json({ error: "Branch not found" });}
+    res.json(branch);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete("/branches/:id", async (req, res) => {
+  try {
+    const deleted = await multiStore.deleteBranch(req.params.id);
+    if (!deleted) {return res.status(404).json({ error: "Branch not found" });}
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ═══════════════════════════════════════
 // AGENTS/RESELLERS
 // ═══════════════════════════════════════
