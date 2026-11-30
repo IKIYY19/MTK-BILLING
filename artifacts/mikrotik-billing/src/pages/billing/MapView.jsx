@@ -184,7 +184,7 @@ export function MapView() {
 
   // ── Init Leaflet map once data arrives ─────────────────────────────────────
   useEffect(() => {
-    if (!data || !mapDivRef.current || mapRef.current) return;
+    if (loading || !mapDivRef.current || mapRef.current) return;
 
     const initial = dataRef.current;
     const center = Array.isArray(initial?.center)
@@ -245,7 +245,7 @@ export function MapView() {
       mapRef.current = null;
       shapesRef.current = null;
     };
-  }, []);
+  }, [loading]);
 
   // Fit the map to the real data extent once, instead of showing all Kenya.
   useEffect(() => {
