@@ -599,18 +599,7 @@ const billingMigrations = [
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`,
 
-  // Seed initial branches
-  `INSERT INTO branches (id, name, city, address, contact, status, lat, lng)
-   SELECT 'branch-nairobi-main', 'Nairobi Main POP', 'Nairobi', 'Moi Avenue', '+254700000001', 'active', -1.2921, 36.8219
-   WHERE NOT EXISTS (SELECT 1 FROM branches WHERE id = 'branch-nairobi-main')`,
-
-  `INSERT INTO branches (id, name, city, address, contact, status, lat, lng)
-   SELECT 'branch-mombasa', 'Mombasa POP', 'Mombasa', 'Moi Road', '+254700000002', 'active', -4.0435, 39.6682
-   WHERE NOT EXISTS (SELECT 1 FROM branches WHERE id = 'branch-mombasa')`,
-
-  `INSERT INTO branches (id, name, city, address, contact, status, lat, lng)
-   SELECT 'branch-kisumu', 'Kisumu POP', 'Kisumu', 'Oginga Odinga St', '+254700000003', 'active', -0.0917, 34.7679
-   WHERE NOT EXISTS (SELECT 1 FROM branches WHERE id = 'branch-kisumu')`,
+  `DELETE FROM branches WHERE id IN ('branch-nairobi-main', 'branch-mombasa', 'branch-kisumu')`,
   `CREATE INDEX IF NOT EXISTS idx_tickets_customer ON tickets(customer_id)`,
   `CREATE INDEX IF NOT EXISTS idx_tickets_assignee ON tickets(assignee_id)`,
   `CREATE INDEX IF NOT EXISTS idx_ticket_messages_ticket ON ticket_messages(ticket_id)`,

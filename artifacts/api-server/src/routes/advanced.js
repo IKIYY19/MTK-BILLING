@@ -245,10 +245,10 @@ mapRouter.get("/map/data", async (req, res) => {
     const validLngs = allLngs.filter((v) => Number.isFinite(v));
     const centerLat = validLats.length > 0
       ? validLats.reduce((a, b) => a + b, 0) / validLats.length
-      : -1.2921;
+      : 0;
     const centerLng = validLngs.length > 0
       ? validLngs.reduce((a, b) => a + b, 0) / validLngs.length
-      : 36.8219;
+      : 0;
     const bounds = validLats.length > 0 && validLngs.length > 0
       ? [
           [Math.min(...validLats), Math.min(...validLngs)],
@@ -256,7 +256,12 @@ mapRouter.get("/map/data", async (req, res) => {
         ]
       : null;
 
-    res.json({ branches, customers, towers, center: [centerLat, centerLng], zoom: 10, bounds });
+    res.json({
+      branches, customers, towers,
+      center: [centerLat, centerLng],
+      zoom: validLats.length > 0 ? 10 : 2,
+      bounds,
+    });
   } catch (e) {
     console.error("Map data error:", e);
     res.status(500).json({ error: e.message });

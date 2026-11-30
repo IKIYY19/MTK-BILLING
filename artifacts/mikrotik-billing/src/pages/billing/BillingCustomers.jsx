@@ -281,11 +281,15 @@ export function BillingCustomers() {
     requestAnimationFrame(() => {
       if (!mapPickerRef.current || mapPickerRef.current.offsetHeight === 0)
         {return;}
-      const lat = parseFloat(form.lat) || -1.2921;
-      const lng = parseFloat(form.lng) || 36.8219;
+      const latText = String(form.lat ?? "").trim();
+      const lngText = String(form.lng ?? "").trim();
+      const hasCoords = latText !== "" && lngText !== "" &&
+        Number.isFinite(Number(latText)) && Number.isFinite(Number(lngText));
+      const lat = hasCoords ? Number(latText) : 0;
+      const lng = hasCoords ? Number(lngText) : 0;
       const map = new window.google.maps.Map(mapPickerRef.current, {
         center: { lat, lng },
-        zoom: 14,
+        zoom: hasCoords ? 14 : 2,
         mapTypeControl: false,
         streetViewControl: false,
       });

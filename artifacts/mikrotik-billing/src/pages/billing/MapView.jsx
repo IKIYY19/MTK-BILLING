@@ -168,7 +168,7 @@ export function MapView() {
     } catch (e) {
       console.error("Map data error:", e);
       setError(e.response?.data?.error || "Could not load network map data.");
-      setData({ customers: [], branches: [], towers: [], center: [-1.2921, 36.8219], zoom: 10 });
+      setData({ customers: [], branches: [], towers: [], center: [0, 0], zoom: 2 });
     } finally {
       setLoading(false);
     }
@@ -189,11 +189,11 @@ export function MapView() {
     const initial = dataRef.current;
     const center = Array.isArray(initial?.center)
       ? initial.center
-      : [-1.2921, 36.8219];
+      : [0, 0];
 
     const map = L.map(mapDivRef.current, {
       center,
-      zoom: initial?.zoom || 10,
+      zoom: initial?.zoom || 2,
       zoomControl: false,
     });
     shapesRef.current = L.layerGroup().addTo(map);
