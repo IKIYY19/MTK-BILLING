@@ -2,11 +2,20 @@
 {$DOMAIN} {
   encode gzip
 
-  # Public API + built frontend (SPA) are both served by the app on port 5000.
-  reverse_proxy app:5000
+  @metrics path /metrics
+  handle @metrics {
+    respond 404
+  }
 
   header {
+    Strict-Transport-Security "max-age=31536000; includeSubDomains"
     X-Content-Type-Options nosniff
+    X-Frame-Options SAMEORIGIN
     Referrer-Policy strict-origin-when-cross-origin
+  }
+
+  # Public API + built frontend (SPA) are both served by the app on port 5000.
+  handle {
+    reverse_proxy app:5000
   }
 }

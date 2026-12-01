@@ -10,6 +10,10 @@ const express = require("express");
 const { getDb } = require("../db");
 const { getTenantId } = require("../db/tenantScope");
 const dns = require("dns").promises;
+const net = require("net");
+const http = require("http");
+const https = require("https");
+const { isPrivateIp: isUnsafeIp } = require("../utils/urlSafety");
 const router = express.Router();
 const { v4: uuidv4 } = require("uuid");
 const axios = require("axios");
@@ -59,6 +63,38 @@ async function assertPublicUrl(value) {
     return "Webhook host could not be resolved";
   }
   return null;
+}
+
+async function resolveWebhookTarget(value) {
+  const parsed = new URL(String(value || ""));
+  const host = parsed.hostname.replace(/^\[|\]$/g, "");
+  const literalFamily = net.isIP(host);
+  const addresses = literalFamily
+    ? [{ address: host, family: literalFamily }]
+    : await dns.lookup(host, { all: true });
+
+  if (!addresses.length) {
+    throw new Error("Webhook host could not be resolved");
+  }
+  if (process.env.ALLOW_PRIVATE_WEBHOOKS !== "true" &&
+      addresses.some((entry) => isUnsafeIp(entry.address))) {
+    throw new Error("Webhook host resolves to a private or unsafe address");
+  }
+
+  const chosen = addresses.find((entry) => net.isIP(entry.address) === 4) || addresses[0];
+  return {
+    parsed,
+    ip: chosen.address,
+    family: chosen.family || net.isIP(chosen.address),
+  };
+}
+
+function pinnedAgent(target) {
+  const lookup = (hostname, options, callback) =>
+    callback(null, target.ip, target.family);
+  return target.parsed.protocol === "https:"
+    ? new https.Agent({ lookup })
+    : new http.Agent({ lookup });
 }
 
 function scoped(req, sql, params = []) {
@@ -238,9 +274,11 @@ router.post("/:id/test", async (req, res) => {
       return res.status(404).json({ error: "Webhook not found" });
     }
     const webhook = result.rows[0];
-    const urlError = await assertPublicUrl(webhook.url);
-    if (urlError) {
-      return res.status(400).json({ error: urlError });
+    let target;
+    try {
+      target = await resolveWebhookTarget(webhook.url);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
     }
 
     const payload = {
@@ -253,10 +291,13 @@ router.post("/:id/test", async (req, res) => {
     const body = JSON.stringify(payload);
     const headers = signedHeaders(webhook, body);
 
+    const agent = pinnedAgent(target);
     const response = await axios.post(webhook.url, body, {
       headers,
       timeout: 10000,
       maxRedirects: 0,
+      httpAgent: agent,
+      httpsAgent: agent,
     });
     res.json({ success: true, status: response.status });
   } catch (e) {
@@ -284,8 +325,11 @@ module.exports.triggerWebhook = async (event, data) => {
         try { events = JSON.parse(events); } catch { events = []; }
       }
       if (!events.includes(event) && !events.includes("*")) {continue;}
-      if (await assertPublicUrl(webhook.url)) {
-        console.error("Webhook skipped: invalid or unsafe URL", webhook.id);
+      let target;
+      try {
+        target = await resolveWebhookTarget(webhook.url);
+      } catch (e) {
+        console.error("Webhook skipped: invalid or unsafe URL", webhook.id, e.message);
         continue;
       }
 
@@ -296,9 +340,10 @@ module.exports.triggerWebhook = async (event, data) => {
       };
       const body = JSON.stringify(payload);
       const headers = signedHeaders(webhook, body);
+      const agent = pinnedAgent(target);
       // Fire-and-forget — never block caller
       axios
-        .post(webhook.url, body, { headers, timeout: 5000, maxRedirects: 0 })
+        .post(webhook.url, body, { headers, timeout: 5000, maxRedirects: 0, httpAgent: agent, httpsAgent: agent })
         .catch((e) => {
           console.error('webhooks.js async op failed:', e?.message || e);
           require('../services/opsAlertService').webhookFailure(webhook.url, e?.message || e).catch(() => {});

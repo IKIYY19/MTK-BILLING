@@ -18,24 +18,27 @@ const { runWithTenant, SYSTEM_TENANT_ID } = require("../db/tenantScope");
 const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 
 function resolveTenant(req) {
+  const fallback = req.tenantId || DEFAULT_TENANT_ID;
   const authHeader = req.headers.authorization;
 
   if (authHeader && authHeader.startsWith("Bearer ")) {
     try {
       const decoded = jwt.verify(authHeader.split(" ")[1], JWT_SECRET);
-      // A super-admin has no tenant and is allowed to see every tenant.
+      // Only a verified full-access super-admin token may use system context.
+      if (!decoded.role || decoded.step) {return fallback;}
       if (decoded.role === "admin" && !decoded.tenant_id) {
         return SYSTEM_TENANT_ID;
       }
       return decoded.tenant_id || DEFAULT_TENANT_ID;
     } catch {
-      // Let authenticate() produce the auth error; do not trust the token.
-      return SYSTEM_TENANT_ID;
+      // An invalid token must never escalate to system context. authenticate()
+      // will still produce the real auth error on protected routes.
+      return fallback;
     }
   }
 
   // Unauthenticated request: only a registered custom domain may scope it.
-  return req.tenantId || SYSTEM_TENANT_ID;
+  return fallback;
 }
 
 function tenantContext(req, res, next) {
@@ -78,6 +81,7 @@ function requireTenant(req, res, next) {
 
 module.exports = {
   tenantContext,
+  resolveTenant,
   tenantFilter,
   requireSuperAdmin,
   requireTenant,

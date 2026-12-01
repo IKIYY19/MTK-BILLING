@@ -6,12 +6,14 @@
 
 const express = require('express');
 const crypto = require('crypto');
+const { paymentLimiter } = require('../middleware/rateLimiter');
 const billing = require('../services/billingData');
 const notificationService = require('../services/notificationService');
 const alertSystem = require('../services/alertSystem');
 const autoProvision = require('../services/autoProvision');
 
 const router = express.Router();
+router.use(paymentLimiter);
 const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 const C2B_TENANT_ID = process.env.MPESA_C2B_TENANT_ID || DEFAULT_TENANT_ID;
 
@@ -20,11 +22,8 @@ const C2B_TENANT_ID = process.env.MPESA_C2B_TENANT_ID || DEFAULT_TENANT_ID;
 function isAuthorized(req) {
   const expected = process.env.MPESA_C2B_SECRET;
   if (!expected) {
-    if (process.env.NODE_ENV === 'production') {
-      console.error('[C2B] MPESA_C2B_SECRET is not configured; callbacks rejected');
-      return false;
-    }
-    return true;
+    console.error('[C2B] MPESA_C2B_SECRET is not configured; callbacks rejected');
+    return false;
   }
   const provided = req.query.key || req.headers['x-mpesa-secret'] || '';
   const a = Buffer.from(String(provided));

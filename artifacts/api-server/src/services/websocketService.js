@@ -14,6 +14,8 @@
 
 const WebSocket = require("ws");
 const crypto = require("crypto");
+const jwt = require("jsonwebtoken");
+const { JWT_SECRET } = require("../middleware/auth");
 const logger = require("../utils/logger");
 const realMonitoringService = require("./realMonitoringService");
 
@@ -50,17 +52,57 @@ class BandwidthWebSocketService {
       this.wss = new WebSocket.Server({
         server,
         path: "/ws-bandwidth",
+        verifyClient: (info, done) => {
+          try {
+            const url = new URL(info.req.url || "/", "http://localhost");
+            let token = url.searchParams.get("token");
+            const protocols = info.req.headers["sec-websocket-protocol"];
+            if (!token && protocols) {
+              const parts = String(protocols).split(",").map((p) => p.trim());
+              const idx = parts.findIndex((p) => p.toLowerCase() === "bearer");
+              if (idx >= 0) {token = parts[idx + 1];}
+            }
+            if (!token) {return done(false, 401, "Unauthorized");}
+            const decoded = jwt.verify(token, JWT_SECRET);
+            if (!decoded.role || decoded.step) {
+              return done(false, 403, "Forbidden");
+            }
+            info.req.wsUser = decoded;
+            done(true);
+          } catch {
+            done(false, 401, "Unauthorized");
+          }
+        },
       });
 
-      this.wss.on("connection", (ws, req) => {
+      this.wss.on("connection", async (ws, req) => {
         const clientId = this.generateClientId();
+        const user = req.wsUser;
         const clientInfo = {
           id: clientId,
           ws,
           ip: req.socket.remoteAddress,
           connectedAt: new Date(),
           subscriptions: new Set(),
+          userId: user.id,
+          tenantId: user.tenant_id || null,
+          isSuperAdmin: user.role === "admin" && !user.tenant_id,
+          allowedIds: null,
         };
+
+        if (!clientInfo.isSuperAdmin && global.dbAvailable) {
+          try {
+            const result = await global.db.query(
+              "SELECT id FROM mikrotik_connections WHERE tenant_id = $1",
+              [clientInfo.tenantId || "00000000-0000-0000-0000-000000000001"],
+            );
+            clientInfo.allowedIds = new Set(result.rows.map((row) => row.id));
+          } catch (error) {
+            logger.warn("Could not scope WebSocket connections to tenant", {
+              error: error.message,
+            });
+          }
+        }
 
         this.clients.set(clientId, clientInfo);
 
@@ -168,6 +210,13 @@ class BandwidthWebSocketService {
     }
 
     if (connectionId) {
+      if (client.allowedIds && !client.allowedIds.has(connectionId)) {
+        logger.warn("Rejected cross-tenant WebSocket port subscription", {
+          clientId,
+          connectionId,
+        });
+        return;
+      }
       client.portConnectionId = connectionId;
     }
 
@@ -478,6 +527,39 @@ class BandwidthWebSocketService {
     return false;
   }
 
+  scopeMessage(client, message) {
+    if (!client?.allowedIds || !message || typeof message !== "object") {
+      return message;
+    }
+
+    const filterList = (list) => Array.isArray(list)
+      ? list.filter((item) => client.allowedIds.has(item?.id || item?.connection?.id))
+      : list;
+
+    const applyTo = (obj) => {
+      if (!obj || typeof obj !== "object") {return obj;}
+      const next = { ...obj };
+      if (Array.isArray(next.snapshots)) {
+        const filtered = filterList(next.snapshots);
+        const aggregated = realMonitoringService.aggregateSnapshots(filtered);
+        next.snapshots = aggregated.snapshots;
+        next.connections = aggregated.connections;
+        next.currentBandwidth = aggregated.currentBandwidth;
+        next.status = aggregated.status;
+        next.timestamp = aggregated.timestamp;
+      } else if (Array.isArray(next.connections)) {
+        next.connections = filterList(next.connections);
+      }
+      return next;
+    };
+
+    const scoped = applyTo(message);
+    if (scoped.data && typeof scoped.data === "object") {
+      scoped.data = applyTo(scoped.data);
+    }
+    return scoped;
+  }
+
   sendToClient(clientId, message) {
     const client = this.clients.get(clientId);
 
@@ -486,7 +568,7 @@ class BandwidthWebSocketService {
     }
 
     try {
-      client.ws.send(JSON.stringify(message));
+      client.ws.send(JSON.stringify(this.scopeMessage(client, message)));
       return true;
     } catch (error) {
       logger.error("Failed to send real monitoring WebSocket message", {
@@ -508,7 +590,7 @@ class BandwidthWebSocketService {
       }
 
       try {
-        client.ws.send(JSON.stringify(message));
+        client.ws.send(JSON.stringify(this.scopeMessage(client, message)));
       } catch (error) {
         logger.error("Error broadcasting real monitoring update", {
           clientId,

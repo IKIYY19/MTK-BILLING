@@ -17,8 +17,18 @@ const {
   DEFAULT_TENANT_ID,
 } = require("../middleware/tenantContext");
 const { invalidateDomainCache } = require("../middleware/domainResolver");
+const { ROLES } = require("../middleware/auth");
 
-
+function canManageTenant(req, res, next) {
+  if (!req.user) {return res.status(401).json({ error: "Authentication required" });}
+  if (req.user.role !== ROLES.ADMIN) {
+    return res.status(403).json({ error: "Insufficient permissions" });
+  }
+  if (req.user.tenant_id && req.user.tenant_id !== req.params.id) {
+    return res.status(403).json({ error: "Insufficient permissions" });
+  }
+  next();
+}
 
 // Validate domain format (basic — ISP is responsible for DNS setup)
 function isValidDomain(domain) {
@@ -28,7 +38,7 @@ function isValidDomain(domain) {
 
 // Logo upload config
 // Save API key for router linking
-router.put("/:id/api-key", async (req, res) => {
+router.put("/:id/api-key", canManageTenant, async (req, res) => {
   try {
     const db = getDb();
     let { api_key } = req.body;
@@ -51,8 +61,9 @@ const logoUpload = multer({
   storage: multer.diskStorage({
     destination: logosDir,
     filename: (req, file, cb) => {
-      const ext = path.extname(file.originalname) || ".png";
-      cb(null, `tenant-${req.params.id}-${Date.now()}${ext}`);
+      const ext = path.extname(file.originalname).toLowerCase();
+      const safeExt = [".png", ".jpg", ".jpeg", ".webp"].includes(ext) ? ext : ".png";
+      cb(null, `tenant-${uuidv4()}${safeExt}`);
     },
   }),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -187,7 +198,7 @@ router.post("/", requireSuperAdmin, async (req, res) => {
 });
 
 // ─── Upload logo ───
-router.post("/:id/logo", logoUpload.single("logo"), async (req, res) => {
+router.post("/:id/logo", canManageTenant, logoUpload.single("logo"), async (req, res) => {
   try {
     if (!req.file)
       {return res
@@ -206,7 +217,7 @@ router.post("/:id/logo", logoUpload.single("logo"), async (req, res) => {
 });
 
 // ─── Update tenant (super admin or tenant admin for own tenant) ───
-router.put("/:id", async (req, res) => {
+router.put("/:id", canManageTenant, async (req, res) => {
   try {
     const db = getDb();
     const isSuperAdmin = req.user?.role === "admin" && !req.user?.tenant_id;
@@ -315,7 +326,7 @@ router.delete("/:id", requireSuperAdmin, async (req, res) => {
 });
 
 // ─── Get tenant stats ───
-router.get("/:id/stats", async (req, res) => {
+router.get("/:id/stats", canManageTenant, async (req, res) => {
   try {
     const db = getDb();
     const isSuperAdmin = req.user?.role === "admin" && !req.user?.tenant_id;

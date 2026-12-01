@@ -15,6 +15,7 @@ import {
   TrendingUp,
   Zap,
 } from "lucide-react";
+import { getToken } from "../../lib/auth";
 import { Button } from "../../components/ui/button";
 import {
   Card,
@@ -56,7 +57,7 @@ export function MonitoringDashboard() {
   // Initialize WebSocket connection
   const connectWebSocket = useCallback(() => {
     try {
-      const wsUrl = `${getRealtimeMonitoringOrigin()}/ws-bandwidth`;
+      const wsUrl = `${getRealtimeMonitoringOrigin()}/ws-bandwidth?token=${encodeURIComponent(getToken() || "")}`;
 
       wsRef.current = new WebSocket(wsUrl);
 

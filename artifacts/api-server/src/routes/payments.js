@@ -944,7 +944,7 @@ router.post('/mpesa/c2b/register', adminOnly, async (req, res) => {
     }
 
     const c2bSecret = process.env.MPESA_C2B_SECRET;
-    if (process.env.NODE_ENV === 'production' && !c2bSecret) {
+    if (!c2bSecret) {
       return res.status(503).json({ success: false, error: 'MPESA_C2B_SECRET must be configured before registering C2B URLs' });
     }
     const secretQuery = c2bSecret ? `?key=${encodeURIComponent(c2bSecret)}` : '';

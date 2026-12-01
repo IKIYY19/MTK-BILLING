@@ -7,6 +7,18 @@ const express = require('express');
 const router = express.Router();
 const db = global.db || require('../db/memory');
 const { encryptObject, decryptObject } = require('../utils/encryption');
+const { requireRole, ROLES } = require('../middleware/auth');
+const { assertSafeExternalUrl } = require('../utils/urlSafety');
+
+router.use(requireRole(ROLES.ADMIN));
+
+async function validateConfigUrls(config) {
+  for (const [key, value] of Object.entries(config || {})) {
+    if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
+      await assertSafeExternalUrl(value, key);
+    }
+  }
+}
 
 // ─── GET ALL INTEGRATIONS ───
 router.get('/', async (req, res) => {
@@ -59,6 +71,12 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ error: 'config_data is required' });
     }
 
+    try {
+      await validateConfigUrls(config_data);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
+
     // Encrypt sensitive data before storing
     const encryptedConfig = encryptObject(config_data);
 
@@ -101,6 +119,12 @@ router.post('/:id/test', async (req, res) => {
 
     const integration = result.rows[0];
     const config = decryptObject(integration.config_data);
+
+    try {
+      await validateConfigUrls(config);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
 
     let testResult;
 

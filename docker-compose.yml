@@ -36,9 +36,9 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "1812:1812/udp"
-      - "1813:1813/udp"
-      - "3799:3799/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:1812:1812/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:1813:1813/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:3799:3799/udp"
     restart: unless-stopped
     networks:
       - mikrotik-net
@@ -80,8 +80,8 @@ services:
       WG_INTERFACE: ${WG_INTERFACE:-wg-billing}
       WG_PERSISTENT_KEEPALIVE: ${WG_PERSISTENT_KEEPALIVE:-25}
     ports:
-      - "5000:5000"
-      - "51820:51820/udp"
+      - "127.0.0.1:5000:5000"
+      - "${WG_BIND_IP:-0.0.0.0}:51820:51820/udp"
     cap_add:
       - NET_ADMIN
     devices:
@@ -134,12 +134,9 @@ services:
       GENIEACS_NBI_INTERFACE: 0.0.0.0
       GENIEACS_FS_INTERFACE: 0.0.0.0
       GENIEACS_UI_INTERFACE: 0.0.0.0
-      GENIEACS_UI_JWT_SECRET: ${GENIEACS_UI_JWT_SECRET:-change-me}
+      GENIEACS_UI_JWT_SECRET: ${GENIEACS_UI_JWT_SECRET:?GENIEACS_UI_JWT_SECRET must be set}
     ports:
-      - "17547:7547"
-      - "17557:7557"
-      - "17567:7567"
-      - "13000:3000"
+      - "${TR069_CWMP_BIND_IP:-0.0.0.0}:17547:7547"
     volumes:
       - tr069-firmware:/opt/genieacs/firmware
     depends_on:

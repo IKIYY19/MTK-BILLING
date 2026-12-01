@@ -3,6 +3,14 @@
  * Creates professional PDFs for invoices and receipts
  */
 
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+  '"': "&quot;",
+  "'": "&#39;",
+}[ch]));
+
 /**
  * Generate Invoice PDF as downloadable file
  */
@@ -12,6 +20,7 @@ export function generateInvoicePDF(invoice, customer) {
     <html>
     <head>
       <meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:">
       <style>
         body { font-family: Arial, sans-serif; margin: 0; padding: 40px; color: #333; }
         .header { border-bottom: 3px solid #2563eb; padding-bottom: 20px; margin-bottom: 30px; }
@@ -41,23 +50,23 @@ export function generateInvoicePDF(invoice, customer) {
       <div class="info-grid">
         <div class="info-box">
           <div class="info-label">Invoice Number</div>
-          <div class="info-value">${invoice.invoice_number || 'N/A'}</div>
+          <div class="info-value">${escapeHtml(invoice.invoice_number || 'N/A')}</div>
           <div class="info-label" style="margin-top: 10px;">Issue Date</div>
-          <div class="info-value">${new Date(invoice.created_at).toLocaleDateString()}</div>
+          <div class="info-value">${escapeHtml(new Date(invoice.created_at).toLocaleDateString())}</div>
           <div class="info-label" style="margin-top: 10px;">Due Date</div>
-          <div class="info-value">${new Date(invoice.due_date).toLocaleDateString()}</div>
+          <div class="info-value">${escapeHtml(new Date(invoice.due_date).toLocaleDateString())}</div>
         </div>
         <div class="info-box">
           <div class="info-label">Bill To</div>
-          <div class="info-value">${customer.name}</div>
+          <div class="info-value">${escapeHtml(customer.name)}</div>
           <div style="font-size: 13px; color: #64748b;">
-            ${customer.email || ''}<br>
-            ${customer.phone || ''}<br>
-            ${customer.address || ''}
+            ${escapeHtml(customer.email || '')}<br>
+            ${escapeHtml(customer.phone || '')}<br>
+            ${escapeHtml(customer.address || '')}
           </div>
           <div style="margin-top: 10px;">
             <span class="badge ${invoice.status === 'paid' ? 'badge-paid' : invoice.status === 'partial' ? 'badge-partial' : 'badge-unpaid'}">
-              ${invoice.status.toUpperCase()}
+              ${escapeHtml(String(invoice.status || '').toUpperCase())}
             </span>
           </div>
         </div>
@@ -72,7 +81,7 @@ export function generateInvoicePDF(invoice, customer) {
         </thead>
         <tbody>
           <tr>
-            <td>${invoice.description || 'Monthly subscription fee'}</td>
+            <td>${escapeHtml(invoice.description || 'Monthly subscription fee')}</td>
             <td style="text-align: right;">KES ${parseFloat(invoice.amount || 0).toFixed(2)}</td>
           </tr>
           ${invoice.late_fee ? `
@@ -103,14 +112,15 @@ export function generateInvoicePDF(invoice, customer) {
         <p>For inquiries, contact: support@yourisp.com | +254 700 000 000</p>
       </div>
 
-      <script>
-        window.onload = function() { window.print(); };
-      </script>
+      
+
     </body>
     </html>
   `;
 
   const newWindow = window.open('', '_blank');
+  if (!newWindow) {return;}
+  newWindow.onload = () => { try { newWindow.print(); } catch {} };
   newWindow.document.write(html);
   newWindow.document.close();
 }
@@ -124,6 +134,7 @@ export function generateReceiptPDF(payment, invoice, customer) {
     <html>
     <head>
       <meta charset="UTF-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'; img-src data:">
       <style>
         body { font-family: Arial, sans-serif; margin: 0; padding: 40px; color: #333; }
         .header { border-bottom: 3px solid #16a34a; padding-bottom: 20px; margin-bottom: 30px; }
@@ -156,18 +167,18 @@ export function generateReceiptPDF(payment, invoice, customer) {
       <div class="info-grid">
         <div class="info-box">
           <div class="info-label">Receipt Number</div>
-          <div class="info-value">${payment.reference || 'N/A'}</div>
+          <div class="info-value">${escapeHtml(payment.reference || 'N/A')}</div>
           <div class="info-label" style="margin-top: 10px;">Payment Date</div>
-          <div class="info-value">${new Date(payment.created_at).toLocaleDateString()} ${new Date(payment.created_at).toLocaleTimeString()}</div>
+          <div class="info-value">${escapeHtml(new Date(payment.created_at).toLocaleDateString())} ${escapeHtml(new Date(payment.created_at).toLocaleTimeString())}</div>
           <div class="info-label" style="margin-top: 10px;">Payment Method</div>
-          <div class="info-value" style="text-transform: capitalize;">${payment.method || 'Cash'}</div>
+          <div class="info-value" style="text-transform: capitalize;">${escapeHtml(payment.method || 'Cash')}</div>
         </div>
         <div class="info-box">
           <div class="info-label">Received From</div>
-          <div class="info-value">${customer.name}</div>
+          <div class="info-value">${escapeHtml(customer.name)}</div>
           <div style="font-size: 13px; color: #64748b; margin-top: 5px;">
-            ${customer.email || ''}<br>
-            ${customer.phone || ''}
+            ${escapeHtml(customer.email || '')}<br>
+            ${escapeHtml(customer.phone || '')}
           </div>
         </div>
       </div>
@@ -183,7 +194,7 @@ export function generateReceiptPDF(payment, invoice, customer) {
         </thead>
         <tbody>
           <tr>
-            <td>${invoice?.invoice_number || 'N/A'}</td>
+            <td>${escapeHtml(invoice?.invoice_number || 'N/A')}</td>
             <td>KES ${parseFloat(invoice?.amount || 0).toFixed(2) || '0.00'}</td>
             <td>KES ${parseFloat(payment.amount || 0).toFixed(2)}</td>
             <td>KES ${(parseFloat(invoice?.balance || 0) - parseFloat(payment.amount || 0)).toFixed(2)}</td>
@@ -196,14 +207,15 @@ export function generateReceiptPDF(payment, invoice, customer) {
         <p>For inquiries, contact: support@yourisp.com | +254 700 000 000</p>
       </div>
 
-      <script>
-        window.onload = function() { window.print(); };
-      </script>
+      
+
     </body>
     </html>
   `;
 
   const newWindow = window.open('', '_blank');
+  if (!newWindow) {return;}
+  newWindow.onload = () => { try { newWindow.print(); } catch {} };
   newWindow.document.write(html);
   newWindow.document.close();
 }

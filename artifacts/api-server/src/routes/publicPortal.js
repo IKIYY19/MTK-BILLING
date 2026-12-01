@@ -1,6 +1,10 @@
 const express = require("express");
 const { getDb } = require("../db");
 const router = express.Router();
+const {
+  publicRegistrationLimiter,
+  publicPaymentConfirmLimiter,
+} = require("../middleware/rateLimiter");
 const { v4: uuidv4 } = require("uuid");
 
 const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
@@ -193,7 +197,7 @@ router.get("/plans", async (req, res) => {
 });
 
 // POST /api/public/register - Register new customer
-router.post("/register", async (req, res) => {
+router.post("/register", publicRegistrationLimiter, async (req, res) => {
   try {
     const { name, phone, email, pin, plan_id } = req.body;
     if (!name || !phone || !pin || !plan_id) {
@@ -287,7 +291,7 @@ router.post("/register", async (req, res) => {
 // The M-Pesa callback (server-to-server) creates the payments row with the
 // provider transaction ID as its reference. A client-supplied code alone can
 // never mark an invoice paid.
-router.post("/confirm-payment", async (req, res) => {
+router.post("/confirm-payment", publicPaymentConfirmLimiter, async (req, res) => {
   try {
     const { invoice_id, mpesa_code } = req.body;
     if (!invoice_id || !mpesa_code) {

@@ -39,9 +39,9 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "1812:1812/udp"
-      - "1813:1813/udp"
-      - "3799:3799/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:1812:1812/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:1813:1813/udp"
+      - "${RADIUS_BIND_IP:-127.0.0.1}:3799:3799/udp"
     restart: unless-stopped
 
   app:
@@ -82,7 +82,7 @@ services:
       MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
     ports:
       # App is reached through Caddy; only WireGuard needs a public UDP port.
-      - "51820:51820/udp"
+      - "${WG_BIND_IP:-0.0.0.0}:51820:51820/udp"
     cap_add:
       - NET_ADMIN
     devices:

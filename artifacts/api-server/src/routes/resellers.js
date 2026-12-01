@@ -6,6 +6,12 @@ const { resellerValidation } = require("../middleware/validation");
 const logger = require("../utils/logger");
 const { decrypt } = require("../utils/encryption");
 const routerConnectionManager = require("../services/routerConnectionManager");
+const { requireRole, ROLES, JWT_SECRET } = require("../middleware/auth");
+
+router.use((req, res, next) => {
+  if (req.path === "/login" || req.path === "/login/") {return next();}
+  return requireRole(ROLES.ADMIN)(req, res, next);
+});
 
 const WALLED_GARDEN_COMMENT = "LB-PORTAL";
 
@@ -417,8 +423,8 @@ router.post("/login", async (req, res) => {
     }
     const jwt = require("jsonwebtoken");
     const token = jwt.sign(
-      { id: agent.id, email: agent.email, role: "reseller", name: agent.name },
-      process.env.JWT_SECRET || "default-secret",
+      { id: agent.id, email: agent.email, role: "reseller", name: agent.name, tenant_id: agent.tenant_id || null },
+      JWT_SECRET,
       { expiresIn: "7d" },
     );
     res.json({ token, agent: { id: agent.id, name: agent.name, company: agent.company, email: agent.email, phone: agent.phone, commission_rate: agent.commission_rate } });
@@ -430,8 +436,8 @@ router.post("/login", async (req, res) => {
 router.put("/:id/password", async (req, res) => {
   try {
     const { password } = req.body;
-    if (!password || password.length < 4) {
-      return res.status(400).json({ error: "Password must be at least 4 characters" });
+    if (!password || password.length < 12) {
+      return res.status(400).json({ error: "Password must be at least 12 characters" });
     }
     const bcrypt = require("bcryptjs");
     const hash = await bcrypt.hash(password, 10);

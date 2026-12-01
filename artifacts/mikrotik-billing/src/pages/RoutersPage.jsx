@@ -406,7 +406,7 @@ export default function RoutersPage() {
     if (!connectionId || portModal.error) {return undefined;}
     let socket;
     try {
-      socket = new WebSocket(`${getRealtimeOrigin()}/ws-bandwidth`);
+      socket = new WebSocket(`${getRealtimeOrigin()}/ws-bandwidth?token=${encodeURIComponent(getToken() || "")}`);
       socket.onopen = () => {
         socket.send(JSON.stringify({
           type: "subscribe",

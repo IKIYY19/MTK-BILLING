@@ -107,6 +107,25 @@ const messagingLimiter = rateLimit({
   handler:        makeHandler("messaging"),
 });
 
+// ─── Public registration / payment confirmation ──────────────────────────────
+const publicRegistrationLimiter = rateLimit({
+  windowMs:       15 * 60 * 1000,
+  max:            20,
+  keyGenerator:   tenantIpKey,
+  standardHeaders: true,
+  legacyHeaders:  false,
+  handler:        makeHandler("public-registration"),
+});
+
+const publicPaymentConfirmLimiter = rateLimit({
+  windowMs:       15 * 60 * 1000,
+  max:            30,
+  keyGenerator:   tenantIpKey,
+  standardHeaders: true,
+  legacyHeaders:  false,
+  handler:        makeHandler("public-payment-confirm"),
+});
+
 // ─── MikroTik API / provisioning ─────────────────────────────────────────────
 // Routers poll frequently — higher limit, keyed by IP (routers don't have JWT)
 const mikrotikLimiter = rateLimit({
@@ -125,4 +144,6 @@ module.exports = {
   paymentLimiter,
   messagingLimiter,
   mikrotikLimiter,
+  publicRegistrationLimiter,
+  publicPaymentConfirmLimiter,
 };

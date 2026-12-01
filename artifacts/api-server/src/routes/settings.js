@@ -8,8 +8,20 @@ const { getDb } = require("../db");
 const router = express.Router();
 const slack = require("../services/slackNotifier");
 const cgnatTunnelService = require("../services/cgnatTunnelService");
+const { requireRole, ROLES } = require("../middleware/auth");
+const { assertSafeExternalUrl } = require("../utils/urlSafety");
 
+const adminOnly = requireRole(ROLES.ADMIN);
+const URL_SETTING_KEYS = new Set(["slack_webhook_url", "wg_server_endpoint"]);
+const SENSITIVE_SETTING = /secret|password|passkey|token|private_key|api_key|webhook|wireguard_settings|client_secret|credential/i;
 
+function redactSettings(settings) {
+  const result = {};
+  for (const [key, value] of Object.entries(settings || {})) {
+    result[key] = SENSITIVE_SETTING.test(key) && value ? "***" : value;
+  }
+  return result;
+}
 
 // Helper to get setting value from database
 async function getSetting(key, defaultValue = "") {
@@ -278,12 +290,23 @@ const bankPaybillStore = {
 // Get settings
 router.get("/", async (req, res) => {
   const settings = await getAllSettings();
-  res.json(settings);
+  res.json(req.user?.role === ROLES.ADMIN ? settings : redactSettings(settings));
 });
 
 // Update settings
-router.put("/", async (req, res) => {
+router.put("/", adminOnly, async (req, res) => {
   const settings = req.body;
+
+  try {
+    if (settings.slack_webhook_url) {
+      await assertSafeExternalUrl(settings.slack_webhook_url, "Slack webhook URL");
+    }
+    if (settings.wg_server_endpoint) {
+      await assertSafeExternalUrl(settings.wg_server_endpoint, "WireGuard server endpoint");
+    }
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
 
   // Configure Slack webhook URL if provided
   if (settings.slack_webhook_url !== undefined) {
@@ -315,10 +338,18 @@ router.put("/", async (req, res) => {
 });
 
 // Set a single setting key
-router.post("/", async (req, res) => {
+router.post("/", adminOnly, async (req, res) => {
   const { key, value } = req.body;
   if (!key) {
     return res.status(400).json({ error: "Key is required" });
+  }
+
+  if (URL_SETTING_KEYS.has(key) && value) {
+    try {
+      await assertSafeExternalUrl(value, key);
+    } catch (e) {
+      return res.status(400).json({ error: e.message });
+    }
   }
 
   try {
@@ -336,19 +367,19 @@ router.get("/permissions", (req, res) => { const cleaned = {}; for (const [role,
 });
 
 // Update permissions
-router.put("/permissions", (req, res) => {
+router.put("/permissions", adminOnly, (req, res) => {
   Object.assign(featureAccessStore, req.body); for (const [role, features] of Object.entries(featureAccessStore)) { featureAccessStore[role] = features.filter(f => !REMOVED_FEATURES.includes(f)); }
   require('../services/opsAlertService').recordPermissionChange(req).catch(() => {});
   res.json(featureAccessStore);
 });
 
 // Get payment gateway settings
-router.get("/payment-gateways", (req, res) => {
+router.get("/payment-gateways", adminOnly, (req, res) => {
   res.json(paymentGatewayStore);
 });
 
 // Update payment gateway settings
-router.put("/payment-gateways", (req, res) => {
+router.put("/payment-gateways", adminOnly, (req, res) => {
   Object.assign(paymentGatewayStore, req.body);
   res.json(paymentGatewayStore);
 });
@@ -359,13 +390,13 @@ router.get("/bank-paybills", (req, res) => {
 });
 
 // Update bank paybill settings
-router.put("/bank-paybills", (req, res) => {
+router.put("/bank-paybills", adminOnly, (req, res) => {
   Object.assign(bankPaybillStore, req.body);
   res.json(bankPaybillStore);
 });
 
 // Generate a real WireGuard (Curve25519/X25519) key pair
-router.post("/wireguard/generate-keys", (req, res) => {
+router.post("/wireguard/generate-keys", adminOnly, (req, res) => {
   try {
     const cgnatTunnelService = require("../services/cgnatTunnelService");
     const pair = cgnatTunnelService.generateKeyPair();
@@ -380,7 +411,7 @@ router.post("/wireguard/generate-keys", (req, res) => {
 });
 
 // Get WireGuard settings
-router.get("/wireguard", async (req, res) => {
+router.get("/wireguard", adminOnly, async (req, res) => {
   try {
     const stored = await getSetting("wireguard_settings", "");
     if (stored) {
@@ -429,14 +460,14 @@ async function persistWireguard() {
 }
 
 // Update WireGuard settings
-router.put("/wireguard", async (req, res) => {
+router.put("/wireguard", adminOnly, async (req, res) => {
   Object.assign(wireguardStore, req.body);
   await persistWireguard();
   res.json(wireguardStore);
 });
 
 // Add WireGuard peer
-router.post("/wireguard/peers", async (req, res) => {
+router.post("/wireguard/peers", adminOnly, async (req, res) => {
   const { name, public_key, allowed_ips, preshared_key, private_key } = req.body;
   const peer = {
     id: Date.now().toString(),
@@ -454,7 +485,7 @@ router.post("/wireguard/peers", async (req, res) => {
 });
 
 // Update WireGuard peer
-router.put("/wireguard/peers/:id", async (req, res) => {
+router.put("/wireguard/peers/:id", adminOnly, async (req, res) => {
   const { id } = req.params;
   const peerIndex = wireguardStore.peers.findIndex((p) => p.id === id);
   if (peerIndex === -1) {
@@ -466,7 +497,7 @@ router.put("/wireguard/peers/:id", async (req, res) => {
 });
 
 // Delete WireGuard peer
-router.delete("/wireguard/peers/:id", async (req, res) => {
+router.delete("/wireguard/peers/:id", adminOnly, async (req, res) => {
   const { id } = req.params;
   wireguardStore.peers = wireguardStore.peers.filter((p) => p.id !== id);
   await persistWireguard();
@@ -474,7 +505,7 @@ router.delete("/wireguard/peers/:id", async (req, res) => {
 });
 
 // Generate WireGuard client config
-router.post("/wireguard/config/:id", (req, res) => {
+router.post("/wireguard/config/:id", adminOnly, (req, res) => {
   const { id } = req.params;
   const peer = wireguardStore.peers.find((p) => p.id === id);
   if (!peer) {
@@ -570,7 +601,7 @@ const notificationSettingsStore = [
 ];
 
 // Get notification settings
-router.get("/notifications", async (req, res) => {
+router.get("/notifications", adminOnly, async (req, res) => {
   if (!getDb()) {
     res.json(notificationSettingsStore);
     return;
@@ -612,8 +643,19 @@ router.get("/notifications", async (req, res) => {
 });
 
 // Update notification settings
-router.put("/notifications", async (req, res) => {
+router.put("/notifications", adminOnly, async (req, res) => {
   const settings = req.body;
+
+  if (Array.isArray(settings)) {
+    for (const setting of settings) {
+      if (!setting.webhook_url) {continue;}
+      try {
+        await assertSafeExternalUrl(setting.webhook_url, "Notification webhook URL");
+      } catch (e) {
+        return res.status(400).json({ error: e.message });
+      }
+    }
+  }
 
   if (!getDb()) {
     // Update in-memory store
@@ -659,7 +701,7 @@ router.put("/notifications", async (req, res) => {
   }
 });
 
-router.post("/ldap/test", async (req, res) => {
+router.post("/ldap/test", adminOnly, async (req, res) => {
   try {
     const ldapAuth = require("../services/ldapAuth");
     const result = await ldapAuth.testConnection(true);

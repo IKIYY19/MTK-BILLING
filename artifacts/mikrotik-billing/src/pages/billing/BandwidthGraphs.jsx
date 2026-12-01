@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import axios from 'axios';
+import { getToken } from "../../lib/auth";
 import {
   Activity, Users, ArrowUpRight, ArrowDownRight, Wifi, RefreshCw, Search,
   TrendingUp, Zap, Clock, BarChart3, Download, Settings
@@ -108,7 +109,7 @@ export function BandwidthGraphs() {
     if (!selectedConnection) {return undefined;}
     let socket;
     try {
-      socket = new WebSocket(`${getRealtimeOrigin()}/ws-bandwidth`);
+      socket = new WebSocket(`${getRealtimeOrigin()}/ws-bandwidth?token=${encodeURIComponent(getToken() || "")}`);
       socket.onopen = () => {
         socket.send(JSON.stringify({
           type: 'subscribe',

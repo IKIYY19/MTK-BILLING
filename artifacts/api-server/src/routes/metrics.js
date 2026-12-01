@@ -2,10 +2,26 @@ const express = require("express");
 const { getDb } = require("../db");
 const router = express.Router();
 const os = require("os");
+const crypto = require("crypto");
 
+router.use((req, res, next) => {
+  const expected = process.env.METRICS_TOKEN;
+  if (!expected) {
+    return res.status(503).json({ error: "Metrics endpoint is not configured" });
+  }
+  const header = req.headers.authorization;
+  const provided = header?.startsWith("Bearer ")
+    ? header.slice(7)
+    : req.headers["x-metrics-token"] || "";
+  const a = Buffer.from(String(provided));
+  const b = Buffer.from(String(expected));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  next();
+});
 
-
-// Prometheus metrics endpoint (no auth - used by Prometheus server internally)
+// Prometheus metrics endpoint (token required; used by Prometheus internally)
 router.get("/", async (req, res) => {
   try {
     const metrics = [];

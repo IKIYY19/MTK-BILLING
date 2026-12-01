@@ -5,7 +5,7 @@ const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
 const { authenticator } = require("otplib");
 const QRCode = require("qrcode");
-const { JWT_SECRET } = require("../middleware/auth");
+const { JWT_SECRET, authenticate } = require("../middleware/auth");
 const JWT_EXPIRES = process.env.JWT_EXPIRES || "7d";
 const logger = require("../utils/logger");
 const { authLimiter } = require("../middleware/rateLimiter");
@@ -42,8 +42,10 @@ router.post("/register", authLimiter, async (req, res) => {
       {return res
         .status(400)
         .json({ error: "email, password, and name required" });}
+    if (String(password).length < 12)
+      {return res.status(400).json({ error: "Password must be at least 12 characters" });}
 
-    const userRole = "staff";
+    const userRole = "customer";
 
     const existing = await db.query("SELECT id FROM users WHERE email = $1", [
       email,
@@ -349,20 +351,6 @@ router.post("/heartbeat", async (req, res) => {
     res.status(500).json({ error: "Failed to update activity" });
   }
 });
-
-// ─── Auth middleware (defined before 2FA routes reference it)
-const authenticate = async (req, res, next) => {
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith("Bearer "))
-      {return res.status(401).json({ error: "Authentication required" });}
-    const decoded = jwt.verify(authHeader.split(" ")[1], JWT_SECRET);
-    req.user = decoded;
-    next();
-  } catch (e) {
-    res.status(401).json({ error: "Invalid or expired token" });
-  }
-};
 
 // ─── 2FA SETUP ─── Generate secret and QR code
 router.post("/2fa/setup", authenticate, async (req, res) => {
