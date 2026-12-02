@@ -17,9 +17,6 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./radius/radius_schema.sql:/docker-entrypoint-initdb.d/radius_schema.sql:ro
-    # TEMPORARY: exposed only to import the existing database, removed after.
-    ports:
-      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-mikrotik_config_builder}"]
       interval: 10s
