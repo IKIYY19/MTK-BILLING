@@ -56,9 +56,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5000
-      APP_URL: ${APP_URL:-https://${DOMAIN:-localhost}}
-      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://${DOMAIN:-localhost}}
-      VITE_PUBLIC_APP_URL: ${VITE_PUBLIC_APP_URL:-https://${DOMAIN:-localhost}}
+      APP_URL: http://192.168.100.19:5080
+      PUBLIC_APP_URL: http://192.168.100.19:5080
+      VITE_PUBLIC_APP_URL: http://192.168.100.19:5080
       DATABASE_URL: ""
       DB_HOST: postgres
       DB_PORT: 5432
@@ -69,7 +69,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD}
-      CORS_ORIGIN: ${CORS_ORIGIN:-https://${DOMAIN:-localhost}}
+      CORS_ORIGIN: https://192.168.100.19,http://192.168.100.19:5080
       RADIUS_SERVER: radius
       RADIUS_SECRET: ${RADIUS_SECRET}
       ENABLE_ROUTER_CONNECTIVITY: ${ENABLE_ROUTER_CONNECTIVITY:-true}
@@ -83,8 +83,8 @@ services:
       WG_TUNNEL_PORT: ${WG_TUNNEL_PORT:-51820}
       WG_INTERFACE: ${WG_INTERFACE:-wg-billing}
       WG_PERSISTENT_KEEPALIVE: ${WG_PERSISTENT_KEEPALIVE:-25}
-      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
-      CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-https://${DOMAIN:-localhost}/hotspot}
+      MPESA_CALLBACK_URL: http://192.168.100.19:5080/api/mpesa/callback
+      CAPPORT_PORTAL_URL: http://192.168.100.19:5080/hotspot
     ports:
       - "5080:5000"
       - "51820:51820/udp"
