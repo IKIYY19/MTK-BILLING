@@ -86,6 +86,7 @@ services:
       MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
       CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-https://${DOMAIN:-localhost}/hotspot}
     ports:
+      - "5080:5000"
       - "51820:51820/udp"
     cap_add:
       - NET_ADMIN
