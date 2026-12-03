@@ -12,8 +12,10 @@ const { assertSafeExternalUrl } = require('../utils/urlSafety');
 
 router.use(requireRole(ROLES.ADMIN));
 
-async function validateConfigUrls(config) {
+async function validateConfigUrls(config, serviceName) {
   for (const [key, value] of Object.entries(config || {})) {
+    // Custom/local AI providers (e.g. Ollama on the LAN) are legitimate.
+    if (serviceName === 'ai_provider' && key === 'base_url') {continue;}
     if (typeof value === 'string' && /^https?:\/\//i.test(value)) {
       await assertSafeExternalUrl(value, key);
     }
@@ -72,7 +74,8 @@ router.put('/:id', async (req, res) => {
     }
 
     try {
-      await validateConfigUrls(config_data);
+      const existing = await db.query('SELECT service_name FROM integrations WHERE id = $1', [id]);
+      await validateConfigUrls(config_data, existing.rows[0]?.service_name);
     } catch (e) {
       return res.status(400).json({ error: e.message });
     }
@@ -121,7 +124,7 @@ router.post('/:id/test', async (req, res) => {
     const config = decryptObject(integration.config_data);
 
     try {
-      await validateConfigUrls(config);
+      await validateConfigUrls(config, integration.service_name);
     } catch (e) {
       return res.status(400).json({ error: e.message });
     }
@@ -194,6 +197,9 @@ router.post('/:id/test', async (req, res) => {
         break;
       case 'google_cloud_storage':
         testResult = await testGoogleCloudStorage(config);
+        break;
+      case 'ai_provider':
+        testResult = await testAiProvider(config);
         break;
       default:
         testResult = { success: false, message: 'Unknown service' };
@@ -627,6 +633,46 @@ async function testTelegram(config) {
     return { success: false, message: 'Invalid bot token' };
   } catch (error) {
     return { success: false, message: 'Connection failed: ' + error.message };
+  }
+}
+
+async function testAiProvider(config) {
+  const defaults = {
+    openai: 'https://api.openai.com/v1',
+    openrouter: 'https://openrouter.ai/api/v1',
+    groq: 'https://api.groq.com/openai/v1',
+    gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    ollama: 'http://127.0.0.1:11434/v1',
+  };
+  try {
+    if (!config.model) {
+      return { success: false, message: 'Model is required' };
+    }
+    const provider = String(config.provider || 'openai').toLowerCase();
+    const baseUrl = String(config.base_url || defaults[provider] || defaults.openai).replace(/\/+$/, '');
+    const headers = { 'Content-Type': 'application/json' };
+    if (config.api_key) {
+      headers.Authorization = `Bearer ${config.api_key}`;
+    }
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: 'user', content: 'Reply with OK' }],
+        max_tokens: 10,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      return { success: false, message: `Provider returned ${response.status}: ${text.slice(0, 200)}` };
+    }
+    const data = JSON.parse(text);
+    const answer = data?.choices?.[0]?.message?.content || '';
+    return { success: true, message: `Connected to ${config.model}${answer ? `: ${answer.slice(0, 40)}` : ''}` };
+  } catch (error) {
+    return { success: false, message: `Connection failed: ${error.message}` };
   }
 }
 

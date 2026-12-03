@@ -8,6 +8,7 @@
  */
 
 const logger = require("../utils/logger");
+const { decryptObject } = require("../utils/encryption");
 
 const DEFAULT_BASE_URLS = {
   openai: "https://api.openai.com/v1",
@@ -21,22 +22,38 @@ const MAX_HISTORY = 10;
 const MAX_MESSAGE_CHARS = 4000;
 const MAX_TOOL_ROUNDS = 4;
 
-function config() {
-  const provider = String(process.env.AI_PROVIDER || "openai").toLowerCase();
+async function config() {
+  // Integrations Settings is the primary source; environment variables remain
+  // a fallback for existing deployments and for local development.
+  let saved = null;
+  try {
+    const result = await db().query(
+      "SELECT config_data FROM integrations WHERE service_name = 'ai_provider' AND is_active = true LIMIT 1",
+    );
+    if (result.rows.length) {
+      saved = decryptObject(result.rows[0].config_data) || {};
+    }
+  } catch (error) {
+    logger.warn("Could not read AI provider integration settings", { error: error.message });
+  }
+
+  const provider = String(saved?.provider || process.env.AI_PROVIDER || "openai").toLowerCase();
   const baseUrl = String(
-    process.env.AI_BASE_URL || DEFAULT_BASE_URLS[provider] || DEFAULT_BASE_URLS.openai,
+    saved?.base_url || process.env.AI_BASE_URL ||
+      DEFAULT_BASE_URLS[provider] || DEFAULT_BASE_URLS.openai,
   ).replace(/\/+$/, "");
   return {
     provider,
     baseUrl,
-    apiKey: String(process.env.AI_API_KEY || ""),
-    model: String(process.env.AI_MODEL || "gpt-4o-mini"),
-    timeoutMs: Math.max(5000, Number(process.env.AI_TIMEOUT_MS) || 30000),
+    apiKey: String(saved?.api_key || process.env.AI_API_KEY || ""),
+    model: String(saved?.model || process.env.AI_MODEL || "gpt-4o-mini"),
+    timeoutMs: Math.max(5000, Number(saved?.timeout_ms || process.env.AI_TIMEOUT_MS) || 30000),
+    source: saved ? "integration" : "environment",
   };
 }
 
-function isConfigured() {
-  const cfg = config();
+async function isConfigured() {
+  const cfg = await config();
   return Boolean(cfg.baseUrl && (cfg.apiKey || cfg.provider === "ollama"));
 }
 
@@ -50,7 +67,7 @@ function number(value, fallback = 0) {
 }
 
 async function callModel(messages, tools) {
-  const cfg = config();
+  const cfg = await config();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
   timer.unref?.();
@@ -363,8 +380,8 @@ Answer concisely with the exact figures you retrieved. Group related figures in 
 You are read-only: never claim you changed, sent, suspended or deleted anything. If the user asks for an action, explain how to do it from the UI instead.`;
 
 async function chat({ message, history = [], userId = null }) {
-  if (!isConfigured()) {
-    const error = new Error("AI is not configured. Set AI_PROVIDER, AI_BASE_URL/AI_MODEL and AI_API_KEY.");
+  if (!(await isConfigured())) {
+    const error = new Error("AI is not configured. Add your provider credentials under Integrations → AI Assistant.");
     error.code = "AI_NOT_CONFIGURED";
     throw error;
   }

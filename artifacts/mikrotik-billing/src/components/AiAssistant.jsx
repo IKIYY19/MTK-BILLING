@@ -70,7 +70,7 @@ export default function AiAssistant({ open, onClose }) {
 
         {status && !status.configured && (
           <div className="ai-drawer-notice">
-            AI is not configured. Set <code>AI_PROVIDER</code>, <code>AI_MODEL</code> and <code>AI_API_KEY</code> on the server.
+            AI is not configured. Add your credentials under <strong>Integrations → AI Assistant</strong>, then switch it Active.
           </div>
         )}
 

@@ -45,6 +45,7 @@ INSERT INTO integrations (service_name, display_name, category, config_data) VAL
   ('aws_ses', 'AWS SES', 'email', '{"access_key_id": "", "secret_access_key": "", "region": "us-east-1", "from_email": "", "from_name": ""}'),
   ('mailchimp', 'Mailchimp', 'email', '{"api_key": "", "list_id": ""}'),
   ('telegram', 'Telegram Bot', 'communication', '{"bot_token": ""}'),
+  ('ai_provider', 'AI Assistant', 'communication', '{"provider": "openai", "base_url": "", "model": "", "api_key": "", "timeout_ms": "30000"}'),
   ('google_cloud_storage', 'Google Cloud Storage', 'storage', '{"project_id": "", "key_filename": "", "bucket_name": ""}')
 ON CONFLICT (service_name) DO NOTHING;
 `;

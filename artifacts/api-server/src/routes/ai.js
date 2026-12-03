@@ -4,20 +4,21 @@ const logger = require("../utils/logger");
 
 const router = express.Router();
 
-router.get("/status", (req, res) => {
-  const cfg = aiService.config();
+router.get("/status", async (req, res) => {
+  const cfg = await aiService.config();
   res.json({
-    configured: aiService.isConfigured(),
+    configured: await aiService.isConfigured(),
     provider: cfg.provider,
     model: cfg.model,
+    source: cfg.source,
   });
 });
 
 router.post("/chat", async (req, res) => {
   try {
-    if (!aiService.isConfigured()) {
+    if (!(await aiService.isConfigured())) {
       return res.status(400).json({
-        error: "AI is not configured. Set AI_PROVIDER, AI_BASE_URL/AI_MODEL and AI_API_KEY on the server.",
+        error: "AI is not configured. Add your credentials under Integrations → AI Assistant.",
         configured: false,
       });
     }
@@ -34,7 +35,7 @@ router.post("/chat", async (req, res) => {
       error: error.message,
     });
     const status = error.code === "AI_INVALID_MESSAGE" ? 400 : 502;
-    res.status(status).json({ error: error.message, configured: aiService.isConfigured() });
+    res.status(status).json({ error: error.message, configured: await aiService.isConfigured() });
   }
 });
 

@@ -127,6 +127,11 @@ const serviceDocs = {
     link: "https://core.telegram.org/bots",
     tip: "Talk to BotFather on Telegram and send '/newbot' to register a bot and obtain your Bot Token."
   },
+  ai_provider: {
+    desc: "Powers the dashboard AI assistant with read-only answers from your live billing and router data.",
+    link: "https://platform.openai.com/docs/api-reference",
+    tip: "Use any OpenAI-compatible chat-completions provider. Set Provider (openai, openrouter, groq, gemini, ollama or custom), Base URL, Model and API Key, then switch Active on. Leave Base URL blank to use the provider default."
+  },
   google_cloud_storage: {
     desc: "Configure automated database and configuration backup storage to Google Cloud.",
     link: "https://cloud.google.com/storage/docs",
@@ -212,7 +217,11 @@ const formatFieldLabel = (key) => {
     key_filename: 'Service Account JSON Key File Path',
     bucket_name: 'GCS Bucket Name',
     sender_id: 'Sender ID / Header Name',
-    username: 'Account Username'
+    username: 'Account Username',
+    provider: 'AI Provider',
+    base_url: 'Base URL (optional)',
+    model: 'Model Name',
+    timeout_ms: 'Timeout (ms)'
   };
 
   return customLabels[key] || key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -249,6 +258,10 @@ const getFieldPlaceholder = (key) => {
     secret_access_key: 'Enter AWS Secret Access Key',
     list_id: 'e.g. 9e67a05b32',
     bot_token: 'e.g. 123456789:ABCdefGhIJKlmNoPQRsTUVwxyZ',
+    provider: 'openai / openrouter / groq / gemini / ollama / custom',
+    base_url: 'https://api.openai.com/v1',
+    model: 'e.g. gpt-4o-mini',
+    timeout_ms: '30000',
     project_id: 'e.g. billing-gcs-backup',
     key_filename: 'e.g. /etc/gcs-credentials.json',
     bucket_name: 'e.g. isp-billing-backups',
