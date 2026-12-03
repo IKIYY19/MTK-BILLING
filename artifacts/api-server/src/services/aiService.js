@@ -253,6 +253,49 @@ const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "ping_host",
+      description: "Ping a host or IP from the billing server. Use this to check whether a router or client is reachable.",
+      parameters: {
+        type: "object",
+        properties: {
+          host: { type: "string", description: "Hostname or IP address to ping" },
+          count: { type: "number", description: "Number of ping packets (default 4, max 10)" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "router_ping",
+      description: "Ping a target from a MikroTik router itself using RouterOS /ping.",
+      parameters: {
+        type: "object",
+        properties: {
+          host: { type: "string", description: "Target host or IP. Defaults to 8.8.8.8" },
+          count: { type: "number" },
+          connection_id: { type: "string", description: "Router connection id. Defaults to the first online router." },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_router_resources",
+      description: "Read a MikroTik router's hardware resources: CPU, memory, free memory, uptime, version and board name.",
+      parameters: {
+        type: "object",
+        properties: { connection_id: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "get_hotspot_sessions",
       description: "List recent hotspot voucher/paid sessions with status, IP, amount and expiry.",
       parameters: { type: "object", properties: { limit: { type: "number" } }, additionalProperties: false },
@@ -625,6 +668,98 @@ async function executeTool(name, args = {}, context = {}) {
         last_seen: r.last_seen,
       }));
     }
+    case "ping_host": {
+      const { execFile } = require("child_process");
+      const conns = await db().query(
+        "SELECT ip_address FROM mikrotik_connections WHERE is_online = true LIMIT 1",
+      );
+      const host = String(args.host || args.address || conns.rows[0]?.ip_address || "").trim();
+      if (!/^[A-Za-z0-9.\-:]+$/.test(host)) {
+        return { error: "Invalid host name or address" };
+      }
+      const count = Math.min(Math.max(Number(args.count) || 4, 1), 10);
+      const isWindows = process.platform === "win32";
+      const flags = isWindows
+        ? ["-n", String(count), "-w", "1000", host]
+        : ["-c", String(count), "-W", "1", host];
+      const output = await new Promise((resolve) => {
+        execFile("ping", flags, { timeout: 15000 }, (error, stdout, stderr) => {
+          resolve(String(stdout || stderr || error?.message || ""));
+        });
+      });
+      const lines = output
+        .split("\n")
+        .filter((line) => /reply from|bytes=|time=|transmitted|received|packet loss|rtt/i.test(line))
+        .slice(0, 10);
+      return {
+        host,
+        count,
+        reachable: /reply from|bytes=.*time=/i.test(output),
+        output: lines.join("\n").trim() || "No reply lines returned",
+      };
+    }
+    case "router_ping": {
+      const manager = require("./routerConnectionManager");
+      const conns = await db().query(
+        "SELECT id, name, ip_address FROM mikrotik_connections WHERE is_online = true ORDER BY name LIMIT 1",
+      );
+      const connection = args.connection_id
+        ? (await db().query(
+            "SELECT id, name, ip_address FROM mikrotik_connections WHERE id = $1",
+            [args.connection_id],
+          )).rows[0]
+        : conns.rows[0];
+      if (!connection) {
+        return { error: "No online router available" };
+      }
+      const target = String(args.host || args.address || "8.8.8.8").trim();
+      if (!/^[A-Za-z0-9.\-:]+$/.test(target)) {
+        return { error: "Invalid ping target" };
+      }
+      const count = Math.min(Math.max(Number(args.count) || 3, 1), 10);
+      try {
+        const result = await manager.executeCommand(connection.id, "/ping", {
+          address: target,
+          count: String(count),
+        });
+        return {
+          router: { id: connection.id, name: connection.name, address: connection.ip_address },
+          target,
+          count,
+          results: result,
+        };
+      } catch (error) {
+        return { error: error.message };
+      }
+    }
+    case "get_router_resources": {
+      const manager = require("./routerConnectionManager");
+      const conns = await db().query(
+        "SELECT id, name, ip_address FROM mikrotik_connections WHERE is_online = true ORDER BY name LIMIT 1",
+      );
+      const connection = args.connection_id
+        ? (await db().query(
+            "SELECT id, name, ip_address FROM mikrotik_connections WHERE id = $1",
+            [args.connection_id],
+          )).rows[0]
+        : conns.rows[0];
+      if (!connection) {
+        return { error: "No online router available" };
+      }
+      try {
+        const rows = await manager.print(
+          connection.id,
+          "/system/resource",
+          "uptime,version,free-memory,total-memory,cpu-load,board-name,platform",
+        );
+        return {
+          router: { id: connection.id, name: connection.name, address: connection.ip_address },
+          resource: rows[0] || {},
+        };
+      } catch (error) {
+        return { error: error.message };
+      }
+    }
     case "get_hotspot_sessions": {
       const result = await db().query(
         `SELECT id, status, client_ip, amount, expires_at, paid_at
@@ -806,7 +941,8 @@ function systemPrompt(allowWrites) {
   const base = `You are the operations assistant for the Giraffe Hotspot billing system.
 Use the provided tools to fetch live data before answering. Never guess numbers, dates, customer names or statuses.
 If a tool is unavailable or returns an error, say so clearly.
-Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.`;
+Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.
+For reachability questions use ping_host (from the billing server) or router_ping (from the router itself) instead of saying you cannot ping.`;
   return allowWrites
     ? `${base}
 Full CRUD access is enabled. You may create, update and delete customers, plans, subscriptions, invoices and payments when the user asks. Always report exactly what you changed, including ids and names. For deletes, name the record you removed. Do not take actions the user did not ask for.`
