@@ -472,6 +472,22 @@ const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "delete_all_customers",
+      description: "Permanently delete ALL customers, their subscriptions and their RouterOS PPPoE secrets. Only call this when the user explicitly asks to delete all clients, with confirm=true.",
+      parameters: {
+        type: "object",
+        properties: {
+          confirm: { type: "boolean", description: "Must be true when the user explicitly requested deletion of all clients." },
+          reason: { type: "string", description: "Optional reason recorded in the audit log." },
+        },
+        required: ["confirm"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "onboard_pppoe_customer",
       description: "Complete onboarding in one step: create the customer, allocate a package, generate PPPoE credentials if needed, create an active subscription and push the PPPoE secret to the router. Use this when asked to create a client and give them PPPoE access.",
       parameters: {
@@ -512,7 +528,7 @@ const WRITE_TOOLS = new Set([
   "create_plan", "update_plan", "delete_plan",
   "create_subscription", "update_subscription", "delete_subscription",
   "create_invoice", "update_invoice", "create_payment",
-  "onboard_pppoe_customer",
+  "onboard_pppoe_customer", "delete_all_customers",
 ]);
 
 async function resolveCustomer(billingData, args) {
@@ -990,6 +1006,28 @@ async function executeTool(name, args = {}, context = {}) {
           provisioning,
         };
       });
+    case "delete_all_customers":
+      return write(async () => {
+        if (args.confirm !== true) {
+          return { error: "Confirmation required. Set confirm=true when the user explicitly asked to delete all clients." };
+        }
+        const subscriptions = await billingData.listSubscriptions();
+        for (const sub of subscriptions) {
+          await billingData.deleteSubscription(sub.id).catch(() => {});
+        }
+        const customers = await billingData.listCustomers();
+        for (const customer of customers) {
+          await billingData.deleteCustomer(customer.id).catch(() => {});
+        }
+        const remaining = await db().query("SELECT COUNT(*)::int AS n FROM customers");
+        return {
+          deleted: true,
+          subscriptions_deleted: subscriptions.length,
+          customers_deleted: customers.length,
+          remaining_customers: remaining.rows[0]?.n ?? 0,
+          reason: args.reason || null,
+        };
+      });
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -1043,7 +1081,8 @@ Use the provided tools to fetch live data before answering. Never guess numbers,
 If a tool is unavailable or returns an error, say so clearly.
 Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.
 For reachability questions use ping_host (from the billing server) or router_ping (from the router itself) instead of saying you cannot ping.
-Be proactive: when asked to create/onboard a client, use onboard_pppoe_customer with sensible defaults instead of asking a long list of questions. Generate a username and password, pick the cheapest active plan when no plan is named, and use the first online router. Only ask for information that is truly missing and cannot be defaulted.`;
+Be proactive: when asked to create/onboard a client, use onboard_pppoe_customer with sensible defaults instead of asking a long list of questions. Generate a username and password, pick the cheapest active plan when no plan is named, and use the first online router. Only ask for information that is truly missing and cannot be defaulted.
+Do not refuse explicit destructive requests when write access is enabled. If the user clearly asks to delete all clients, call delete_all_customers with confirm=true and report exactly how many customers and subscriptions were removed.`;
   return allowWrites
     ? `${base}
 Full CRUD access is enabled. You may create, update and delete customers, plans, subscriptions, invoices and payments when the user asks. Always report exactly what you changed, including ids and names. For deletes, name the record you removed. Do not take actions the user did not ask for.`
