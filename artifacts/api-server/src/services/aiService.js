@@ -1,0 +1,430 @@
+/**
+ * Provider-agnostic AI assistant.
+ *
+ * Uses an OpenAI-compatible chat-completions endpoint so OpenAI, OpenRouter,
+ * Groq, Gemini's OpenAI compatibility layer, Ollama and similar custom
+ * providers all work with the same code. The API key never leaves the server.
+ * Every tool reads live data from the existing billing/router services.
+ */
+
+const logger = require("../utils/logger");
+
+const DEFAULT_BASE_URLS = {
+  openai: "https://api.openai.com/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  groq: "https://api.groq.com/openai/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+  ollama: "http://127.0.0.1:11434/v1",
+};
+
+const MAX_HISTORY = 10;
+const MAX_MESSAGE_CHARS = 4000;
+const MAX_TOOL_ROUNDS = 4;
+
+function config() {
+  const provider = String(process.env.AI_PROVIDER || "openai").toLowerCase();
+  const baseUrl = String(
+    process.env.AI_BASE_URL || DEFAULT_BASE_URLS[provider] || DEFAULT_BASE_URLS.openai,
+  ).replace(/\/+$/, "");
+  return {
+    provider,
+    baseUrl,
+    apiKey: String(process.env.AI_API_KEY || ""),
+    model: String(process.env.AI_MODEL || "gpt-4o-mini"),
+    timeoutMs: Math.max(5000, Number(process.env.AI_TIMEOUT_MS) || 30000),
+  };
+}
+
+function isConfigured() {
+  const cfg = config();
+  return Boolean(cfg.baseUrl && (cfg.apiKey || cfg.provider === "ollama"));
+}
+
+function db() {
+  return global.dbAvailable && global.db ? global.db : require("../db/memory");
+}
+
+function number(value, fallback = 0) {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+async function callModel(messages, tools) {
+  const cfg = config();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
+  timer.unref?.();
+  const headers = { "Content-Type": "application/json" };
+  if (cfg.apiKey) {
+    headers.Authorization = `Bearer ${cfg.apiKey}`;
+  }
+  try {
+    const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        tools,
+        tool_choice: "auto",
+        temperature: 0.2,
+      }),
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`AI provider returned ${response.status}: ${body.slice(0, 300)}`);
+    }
+    const parsed = JSON.parse(body);
+    const choice = parsed?.choices?.[0];
+    if (!choice) {
+      throw new Error("AI provider returned no response choice");
+    }
+    return choice.message || { role: "assistant", content: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const TOOL_DEFINITIONS = [
+  {
+    type: "function",
+    function: {
+      name: "get_dashboard_summary",
+      description: "Get current revenue, customer, subscription and outstanding totals from the live database.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_customers",
+      description: "List customers with their account number, phone, status and outstanding balance.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number", description: "Maximum customers to return (default 25)" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_customer_details",
+      description: "Get full details for one customer by id or account number.",
+      parameters: {
+        type: "object",
+        properties: { customer_id: { type: "string" }, account_number: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_plans",
+      description: "List available hotspot and PPPoE packages with prices and validity.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_subscriptions",
+      description: "List subscriptions with customer, package, status, PPPoE/hotspot username and end date.",
+      parameters: {
+        type: "object",
+        properties: { limit: { type: "number" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_invoices",
+      description: "List invoices with totals, status and due dates. Use this to find who is overdue.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: { type: "number" },
+          overdue_only: { type: "boolean", description: "Only return unpaid invoices past their due date" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_payments",
+      description: "List recent payments with amount, method, customer and date.",
+      parameters: { type: "object", properties: { limit: { type: "number" } }, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_online_sessions",
+      description: "Get live PPPoE and hotspot sessions from RouterOS, including customer names and addresses.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_router_status",
+      description: "List configured MikroTik routers with online status, address and last seen time.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_hotspot_sessions",
+      description: "List recent hotspot voucher/paid sessions with status, IP, amount and expiry.",
+      parameters: { type: "object", properties: { limit: { type: "number" } }, additionalProperties: false },
+    },
+  },
+];
+
+async function executeTool(name, args = {}) {
+  const billingData = require("./billingData");
+  const onlineStatus = require("./onlineStatus");
+  const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
+
+  switch (name) {
+    case "get_dashboard_summary": {
+      const stats = await billingData.getDashboardStats();
+      return {
+        today_revenue: stats.todayRevenue ?? stats.today_revenue ?? 0,
+        month_revenue: stats.monthly_revenue ?? stats.monthRevenue ?? stats.month_revenue ?? 0,
+        total_revenue: stats.total_revenue ?? 0,
+        outstanding:
+          stats.total_outstanding ?? stats.outstandingBalance ??
+          stats.outstanding_balance ?? stats.outstanding ?? 0,
+        overdue_invoices: stats.overdue_invoices ?? 0,
+        active_customers: stats.active_customers ?? stats.activeCustomers ?? 0,
+        active_subscriptions: stats.active_subscriptions ?? stats.activeSubscriptions ?? 0,
+        total_customers: stats.total_customers ?? stats.totalCustomers ?? 0,
+        active_radius_sessions: stats.active_radius_sessions ?? 0,
+      };
+    }
+    case "list_customers": {
+      const rows = await billingData.listCustomers();
+      return rows.slice(0, limit).map((c) => ({
+        id: c.id,
+        name: c.name,
+        account_number: c.account_number || null,
+        phone: c.phone || null,
+        status: c.status,
+        outstanding: number(c.outstanding_balance ?? c.balance),
+      }));
+    }
+    case "get_customer_details": {
+      const rows = await billingData.listCustomers();
+      const key = String(args.customer_id || args.account_number || "").toLowerCase();
+      const found = rows.find(
+        (c) => String(c.id).toLowerCase() === key ||
+          String(c.account_number || "").toLowerCase() === key,
+      );
+      if (!found) {
+        return { error: "Customer not found" };
+      }
+      const detail = await billingData.getCustomerDetail(found.id).catch(() => null);
+      return detail || {
+        id: found.id,
+        name: found.name,
+        account_number: found.account_number,
+        phone: found.phone,
+        status: found.status,
+      };
+    }
+    case "list_plans": {
+      const rows = await billingData.listPlans();
+      return rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        price: number(p.price),
+        plan_type: p.plan_type || p.type,
+        validity_days: p.validity_days ?? null,
+        validity_hours: p.validity_hours ?? null,
+        is_active: p.is_active !== false,
+      }));
+    }
+    case "list_subscriptions": {
+      const rows = await billingData.listSubscriptions();
+      return rows.slice(0, limit).map((s) => ({
+        id: s.id,
+        customer: s.customer_name || null,
+        plan: s.plan_name || null,
+        status: s.status,
+        pppoe_username: s.pppoe_username || null,
+        hotspot_username: s.hotspot_username || null,
+        end_date: s.end_date || null,
+        paused: Boolean(s.paused),
+      }));
+    }
+    case "list_invoices": {
+      const rows = await billingData.listInvoices();
+      const now = new Date();
+      return rows
+        .filter((inv) => {
+          if (!args.overdue_only) {return true;}
+          if (["paid", "cancelled", "void"].includes(String(inv.status).toLowerCase())) {return false;}
+          return inv.due_date && new Date(inv.due_date) < now;
+        })
+        .slice(0, limit)
+        .map((inv) => ({
+          id: inv.id,
+          customer: inv.customer_name || null,
+          total: number(inv.total),
+          paid_amount: number(inv.paid_amount),
+          status: inv.status,
+          due_date: inv.due_date || null,
+        }));
+    }
+    case "list_payments": {
+      const rows = await billingData.listPayments();
+      return (Array.isArray(rows) ? rows : rows.rows || [])
+        .slice(0, limit)
+        .map((p) => ({
+          id: p.id,
+          customer: p.customer_name || null,
+          amount: number(p.amount),
+          method: p.method,
+          received_at: p.received_at || p.created_at || null,
+        }));
+    }
+    case "get_online_sessions": {
+      const presence = await onlineStatus.getOnlineStatus();
+      return {
+        total: presence.total,
+        pppoe: (presence.pppoe || []).slice(0, limit).map((s) => ({
+          username: s.username,
+          customer: s.customer_name,
+          address: s.address,
+          uptime: s.uptime,
+          router: s.router_name,
+        })),
+        hotspot: (presence.hotspot || []).slice(0, limit).map((s) => ({
+          username: s.username,
+          customer: s.customer_name,
+          address: s.address,
+          uptime: s.uptime,
+        })),
+        errors: presence.errors || [],
+      };
+    }
+    case "get_router_status": {
+      const result = await db().query(
+        "SELECT id, name, ip_address, is_online, last_seen FROM mikrotik_connections ORDER BY name",
+      );
+      return result.rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        ip_address: r.ip_address,
+        is_online: r.is_online,
+        last_seen: r.last_seen,
+      }));
+    }
+    case "get_hotspot_sessions": {
+      const result = await db().query(
+        `SELECT id, status, client_ip, amount, expires_at, paid_at
+           FROM captive_hotspot_sessions ORDER BY updated_at DESC LIMIT $1`,
+        [limit],
+      );
+      return result.rows.map((s) => ({
+        id: s.id,
+        status: s.status,
+        client_ip: s.client_ip,
+        amount: number(s.amount),
+        expires_at: s.expires_at,
+        paid_at: s.paid_at,
+      }));
+    }
+    default:
+      return { error: `Unknown tool: ${name}` };
+  }
+}
+
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) {return [];}
+  return history
+    .filter((m) => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
+    .slice(-MAX_HISTORY)
+    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
+}
+
+const SYSTEM_PROMPT = `You are the operations assistant for the Giraffe Hotspot billing system.
+Use the provided tools to fetch live data before answering. Never guess numbers, dates, customer names or statuses.
+If a tool is unavailable or returns an error, say so clearly.
+Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.
+You are read-only: never claim you changed, sent, suspended or deleted anything. If the user asks for an action, explain how to do it from the UI instead.`;
+
+async function chat({ message, history = [], userId = null }) {
+  if (!isConfigured()) {
+    const error = new Error("AI is not configured. Set AI_PROVIDER, AI_BASE_URL/AI_MODEL and AI_API_KEY.");
+    error.code = "AI_NOT_CONFIGURED";
+    throw error;
+  }
+  const text = String(message || "").trim().slice(0, MAX_MESSAGE_CHARS);
+  if (!text) {
+    const error = new Error("Message is required.");
+    error.code = "AI_INVALID_MESSAGE";
+    throw error;
+  }
+
+  const messages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...sanitizeHistory(history),
+    { role: "user", content: text },
+  ];
+
+  const toolsUsed = [];
+  const started = Date.now();
+  for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    const reply = await callModel(messages, TOOL_DEFINITIONS);
+    const toolCalls = Array.isArray(reply.tool_calls) ? reply.tool_calls : [];
+    if (!toolCalls.length) {
+      const answer = String(reply.content || "").trim();
+      logger.info("AI assistant reply", {
+        userId,
+        toolsUsed,
+        durationMs: Date.now() - started,
+      });
+      return { answer: answer || "I couldn't produce an answer from the available data.", tools_used: toolsUsed };
+    }
+
+    messages.push({
+      role: "assistant",
+      content: reply.content || "",
+      tool_calls: toolCalls,
+    });
+    for (const call of toolCalls) {
+      const name = call.function?.name;
+      let args = {};
+      try { args = JSON.parse(call.function?.arguments || "{}"); }
+      catch { args = {}; }
+      let result;
+      try {
+        result = await executeTool(name, args);
+      } catch (error) {
+        result = { error: error.message };
+      }
+      toolsUsed.push(name);
+      messages.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: JSON.stringify(result).slice(0, 12000),
+      });
+    }
+  }
+
+  return {
+    answer: "I reached the tool-call limit before I could answer. Please ask a narrower question.",
+    tools_used: toolsUsed,
+  };
+}
+
+module.exports = { chat, isConfigured, config, TOOL_DEFINITIONS };

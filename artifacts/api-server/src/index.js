@@ -796,6 +796,12 @@ const startServer = async () => {
       require("./routes/integrations"),
     );
     app.use("/api/dashboard", authenticate, require("./routes/dashboard"));
+    app.use(
+      "/api/ai",
+      authenticate,
+      requireRole(ROLES.ADMIN),
+      require("./routes/ai"),
+    );
     app.use("/api/settings", authenticate, require("./routes/settings"));
     app.use("/api/cgnat-tunnel", authenticate, require("./routes/cgnatTunnel"));
     app.use("/api/fup", authenticate, require("./routes/fup"));
