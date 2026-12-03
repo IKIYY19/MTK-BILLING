@@ -472,6 +472,26 @@ const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "onboard_pppoe_customer",
+      description: "Complete onboarding in one step: create the customer, allocate a package, generate PPPoE credentials if needed, create an active subscription and push the PPPoE secret to the router. Use this when asked to create a client and give them PPPoE access.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Customer's full name" },
+          phone: { type: "string" },
+          email: { type: "string" },
+          plan: { type: "string", description: "Plan name or id. Leave blank to pick the cheapest active plan." },
+          pppoe_username: { type: "string" },
+          pppoe_password: { type: "string" },
+        },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "create_payment",
       description: "Record a payment for a customer.",
       parameters: {
@@ -492,6 +512,7 @@ const WRITE_TOOLS = new Set([
   "create_plan", "update_plan", "delete_plan",
   "create_subscription", "update_subscription", "delete_subscription",
   "create_invoice", "update_invoice", "create_payment",
+  "onboard_pppoe_customer",
 ]);
 
 async function resolveCustomer(billingData, args) {
@@ -508,11 +529,23 @@ async function resolvePlan(billingData, args) {
     String(p.name || "").toLowerCase() === key) || null;
 }
 
+function redactSecrets(value) {
+  if (Array.isArray(value)) {return value.map(redactSecrets);}
+  if (value && typeof value === "object") {
+    const copy = {};
+    for (const [key, item] of Object.entries(value)) {
+      copy[key] = /password|secret|token|key/i.test(key) ? "[REDACTED]" : redactSecrets(item);
+    }
+    return copy;
+  }
+  return value;
+}
+
 async function auditWrite(userId, tool, args, result) {
   try {
     await db().query(
       "INSERT INTO ai_action_logs (user_id, tool, args, result) VALUES ($1, $2, $3, $4)",
-      [userId || null, tool, JSON.stringify(args), JSON.stringify(result)],
+      [userId || null, tool, JSON.stringify(redactSecrets(args)), JSON.stringify(redactSecrets(result))],
     );
   } catch (error) {
     logger.warn("Could not record AI action", { error: error.message });
@@ -890,6 +923,73 @@ async function executeTool(name, args = {}, context = {}) {
         });
         return { created: true, id: created?.id, amount: created?.amount };
       });
+    case "onboard_pppoe_customer":
+      return write(async () => {
+        const crypto = require("crypto");
+        const conns = await db().query(
+          "SELECT id, name, ip_address FROM mikrotik_connections WHERE is_online = true ORDER BY name LIMIT 1",
+        );
+        if (!conns.rows.length) {return { error: "No online router available" };}
+        const router = conns.rows[0];
+        const plans = await billingData.listPlans();
+        const activePlans = plans.filter((plan) => plan.is_active !== false);
+        const requested = String(args.plan || "").toLowerCase();
+        const chosen = requested
+          ? activePlans.find((plan) => String(plan.id) === String(args.plan) ||
+              String(plan.name || "").toLowerCase() === requested)
+          : activePlans.slice().sort((a, b) => number(a.price) - number(b.price))[0];
+        if (!chosen) {return { error: "No active plan available" };}
+        const customer = await billingData.createCustomer({
+          name: args.name,
+          phone: args.phone || "",
+          email: args.email || "",
+          status: "active",
+        });
+        const subscriptions = await billingData.listSubscriptions();
+        const usedNames = new Set(
+          subscriptions.map((sub) => String(sub.pppoe_username || "").toLowerCase()),
+        );
+        const base = String(args.name || "user").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 10) || "user";
+        let username = String(args.pppoe_username || "").trim() || `${base}${crypto.randomInt(100, 999)}`;
+        while (usedNames.has(username.toLowerCase())) {
+          username = `${base}${crypto.randomInt(100, 999)}`;
+        }
+        const password = String(args.pppoe_password || "").trim() || crypto.randomBytes(8).toString("hex");
+        const subscription = await billingData.createSubscription({
+          customer_id: customer.id,
+          plan_id: chosen.id,
+          mikrotik_connection_id: router.id,
+          router_id: router.id,
+          pppoe_username: username,
+          pppoe_password: password,
+          status: "active",
+          auto_provision: true,
+        });
+        let provisioning;
+        try {
+          const provisioningService = require("./mikrotikProvisioning");
+          const full = await billingData.getSubscriptionById(subscription.id);
+          provisioning = await provisioningService.upsertSubscriptionSecret(full);
+        } catch (error) {
+          provisioning = { success: false, status: "error", message: error.message };
+        }
+        return {
+          created: true,
+          customer: {
+            id: customer.id,
+            name: customer.name,
+            account_number: customer.account_number,
+          },
+          plan: { id: chosen.id, name: chosen.name, price: chosen.price },
+          pppoe: { username, password, router: router.name },
+          subscription: {
+            id: subscription.id,
+            status: subscription.status,
+            end_date: subscription.end_date,
+          },
+          provisioning,
+        };
+      });
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -942,7 +1042,8 @@ function systemPrompt(allowWrites) {
 Use the provided tools to fetch live data before answering. Never guess numbers, dates, customer names or statuses.
 If a tool is unavailable or returns an error, say so clearly.
 Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.
-For reachability questions use ping_host (from the billing server) or router_ping (from the router itself) instead of saying you cannot ping.`;
+For reachability questions use ping_host (from the billing server) or router_ping (from the router itself) instead of saying you cannot ping.
+Be proactive: when asked to create/onboard a client, use onboard_pppoe_customer with sensible defaults instead of asking a long list of questions. Generate a username and password, pick the cheapest active plan when no plan is named, and use the first online router. Only ask for information that is truly missing and cannot be defaulted.`;
   return allowWrites
     ? `${base}
 Full CRUD access is enabled. You may create, update and delete customers, plans, subscriptions, invoices and payments when the user asks. Always report exactly what you changed, including ids and names. For deletes, name the record you removed. Do not take actions the user did not ask for.`
