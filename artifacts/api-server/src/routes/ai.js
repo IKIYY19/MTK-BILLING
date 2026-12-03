@@ -11,6 +11,7 @@ router.get("/status", async (req, res) => {
     provider: cfg.provider,
     model: cfg.model,
     source: cfg.source,
+    allow_writes: cfg.allowWrites,
   });
 });
 
@@ -33,7 +34,22 @@ router.post("/chat", async (req, res) => {
         configured: false,
       });
     }
-    const { message, history } = req.body || {};
+    const { message, history, stream } = req.body || {};
+    if (stream) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.setHeader("Cache-Control", "no-cache");
+      res.setHeader("Connection", "keep-alive");
+      res.flushHeaders?.();
+      const result = await aiService.chat({
+        message,
+        history,
+        userId: req.user?.id || null,
+        stream: true,
+        onToken: (token) => res.write(`data: ${JSON.stringify({ token })}\n\n`),
+      });
+      res.write(`data: ${JSON.stringify({ done: true, answer: result.answer, tools_used: result.tools_used })}\n\n`);
+      return res.end();
+    }
     const result = await aiService.chat({
       message,
       history,
@@ -45,6 +61,10 @@ router.post("/chat", async (req, res) => {
       userId: req.user?.id || null,
       error: error.message,
     });
+    if (res.headersSent) {
+      res.write(`data: ${JSON.stringify({ done: true, error: error.message })}\n\n`);
+      return res.end();
+    }
     const status = error.code === "AI_INVALID_MESSAGE" ? 400 : 502;
     res.status(status).json({ error: error.message, configured: await aiService.isConfigured() });
   }

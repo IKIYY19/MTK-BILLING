@@ -584,6 +584,29 @@ export default function IntegrationsSettings() {
       );
     }
 
+    if (key === 'allow_writes') {
+      const checked = value === true || value === 'true';
+      return (
+        <div key={key} className="space-y-1.5">
+          <label className="flex items-start gap-3 p-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.04] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => updateConfig(integration, key, e.target.checked)}
+              onFocus={() => setEditingId(integration.id)}
+              className="mt-0.5 w-4 h-4 accent-amber-400"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-amber-300 uppercase tracking-wider">Allow AI to make changes</span>
+              <span className="block text-[11px] text-gray-400 mt-1">
+                Lets the assistant create, update and delete records. Every change is audited.
+              </span>
+            </span>
+          </label>
+        </div>
+      );
+    }
+
     const isSensitive = isSensitiveKey(key);
     const isVisible = isKeyVisible(integration.id, key);
 

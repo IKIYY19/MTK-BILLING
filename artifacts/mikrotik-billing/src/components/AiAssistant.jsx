@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import { Bot, Send, Sparkles, X } from "lucide-react";
+import { getToken } from "../lib/auth";
 import "./ai-assistant.css";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api";
@@ -38,15 +39,60 @@ export default function AiAssistant({ open, onClose }) {
     const text = String(preset || input).trim();
     if (!text || busy) {return;}
     const history = messages.slice(-8).map(({ role, content }) => ({ role, content }));
-    setMessages((prev) => [...prev, { role: "user", content: text }]);
+    const replyIndex = messages.length + 1;
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: text },
+      { role: "assistant", content: "" },
+    ]);
     setInput("");
     setBusy(true);
+    let full = "";
     try {
-      const res = await axios.post(`${API_URL}/ai/chat`, { message: text, history });
-      setMessages((prev) => [...prev, { role: "assistant", content: res.data.answer }]);
+      const response = await fetch(`${API_URL}/ai/chat`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${getToken() || ""}`,
+        },
+        body: JSON.stringify({ message: text, history, stream: true }),
+      });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || `Request failed (${response.status})`);
+      }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {break;}
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() || "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) {continue;}
+          let event;
+          try { event = JSON.parse(trimmed.slice(5).trim()); }
+          catch { continue; }
+          if (event.error) {throw new Error(event.error);}
+          if (event.token) {
+            full += event.token;
+            setMessages((prev) => prev.map((m, i) => i === replyIndex ? { ...m, content: full } : m));
+          }
+          if (event.done) {
+            if (event.answer && !full) {
+              setMessages((prev) => prev.map((m, i) => i === replyIndex ? { ...m, content: event.answer } : m));
+            }
+            return;
+          }
+        }
+      }
     } catch (error) {
-      const message = error.response?.data?.error || "The AI assistant is unavailable.";
-      setMessages((prev) => [...prev, { role: "assistant", content: message, error: true }]);
+      setMessages((prev) => prev.map((m, i) =>
+        i === replyIndex ? { ...m, content: error.message || "The AI assistant is unavailable.", error: true } : m,
+      ));
     } finally {
       setBusy(false);
     }
@@ -60,7 +106,7 @@ export default function AiAssistant({ open, onClose }) {
             <Sparkles aria-hidden="true" />
             <div>
               <strong>Billing assistant</strong>
-              <span>Read-only answers from live data</span>
+              <span>{status?.allow_writes ? "Full access — changes are audited" : "Read-only answers from live data"}</span>
             </div>
           </div>
           <button type="button" onClick={onClose} className="ai-drawer-close" aria-label="Close assistant">

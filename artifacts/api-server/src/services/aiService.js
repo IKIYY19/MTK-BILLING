@@ -48,6 +48,9 @@ async function config() {
     apiKey: String(saved?.api_key || process.env.AI_API_KEY || ""),
     model: String(saved?.model || process.env.AI_MODEL || "gpt-4o-mini"),
     timeoutMs: Math.max(5000, Number(saved?.timeout_ms || process.env.AI_TIMEOUT_MS) || 30000),
+    allowWrites:
+      saved?.allow_writes === true || saved?.allow_writes === "true" ||
+      process.env.AI_ALLOW_WRITES === "true",
     source: saved ? "integration" : "environment",
   };
 }
@@ -66,7 +69,7 @@ function number(value, fallback = 0) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-async function callModel(messages, tools) {
+async function callModel(messages, tools, options = {}) {
   const cfg = await config();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs);
@@ -75,29 +78,81 @@ async function callModel(messages, tools) {
   if (cfg.apiKey) {
     headers.Authorization = `Bearer ${cfg.apiKey}`;
   }
+  const payload = {
+    model: cfg.model,
+    messages,
+    tools,
+    tool_choice: "auto",
+    temperature: 0.2,
+  };
+  if (options.stream) {
+    payload.stream = true;
+  }
   try {
     const response = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: "POST",
       headers,
       signal: controller.signal,
-      body: JSON.stringify({
-        model: cfg.model,
-        messages,
-        tools,
-        tool_choice: "auto",
-        temperature: 0.2,
-      }),
+      body: JSON.stringify(payload),
     });
-    const body = await response.text();
     if (!response.ok) {
+      const body = await response.text();
       throw new Error(`AI provider returned ${response.status}: ${body.slice(0, 300)}`);
     }
-    const parsed = JSON.parse(body);
-    const choice = parsed?.choices?.[0];
-    if (!choice) {
-      throw new Error("AI provider returned no response choice");
+    if (!options.stream) {
+      const parsed = JSON.parse(await response.text());
+      const choice = parsed?.choices?.[0];
+      if (!choice) {
+        throw new Error("AI provider returned no response choice");
+      }
+      return choice.message || { role: "assistant", content: "" };
     }
-    return choice.message || { role: "assistant", content: "" };
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let content = "";
+    const toolCalls = [];
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {break;}
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) {continue;}
+        const data = trimmed.slice(5).trim();
+        if (!data || data === "[DONE]") {continue;}
+        let chunk;
+        try { chunk = JSON.parse(data); }
+        catch { continue; }
+        const delta = chunk?.choices?.[0]?.delta;
+        if (!delta) {continue;}
+        if (delta.content) {
+          content += delta.content;
+          options.onToken?.(delta.content);
+        }
+        for (const call of delta.tool_calls || []) {
+          const index = call.index || 0;
+          if (!toolCalls[index]) {
+            toolCalls[index] = {
+              id: call.id || `call_${index}`,
+              type: "function",
+              function: { name: "", arguments: "" },
+            };
+          }
+          if (call.id) {toolCalls[index].id = call.id;}
+          if (call.function?.name) {toolCalls[index].function.name += call.function.name;}
+          if (call.function?.arguments) {toolCalls[index].function.arguments += call.function.arguments;}
+        }
+      }
+    }
+    return {
+      role: "assistant",
+      content,
+      tool_calls: toolCalls.filter(Boolean),
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -203,12 +258,237 @@ const TOOL_DEFINITIONS = [
       parameters: { type: "object", properties: { limit: { type: "number" } }, additionalProperties: false },
     },
   },
+  // Write tools (only available when Allow Writes is enabled)
+  {
+    type: "function",
+    function: {
+      name: "create_customer",
+      description: "Create a new customer.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" }, email: { type: "string" }, phone: { type: "string" },
+          address: { type: "string" }, city: { type: "string" }, status: { type: "string" },
+        },
+        required: ["name"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_customer",
+      description: "Update an existing customer by id or account number.",
+      parameters: {
+        type: "object",
+        properties: {
+          customer_id: { type: "string" }, account_number: { type: "string" },
+          name: { type: "string" }, email: { type: "string" }, phone: { type: "string" },
+          status: { type: "string" }, address: { type: "string" }, city: { type: "string" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_customer",
+      description: "Delete a customer by id or account number. This is permanent.",
+      parameters: {
+        type: "object",
+        properties: { customer_id: { type: "string" }, account_number: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_plan",
+      description: "Create a new service plan/package.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string" }, price: { type: "number" }, plan_type: { type: "string" },
+          validity_days: { type: "number" }, validity_hours: { type: "number" },
+          description: { type: "string" },
+        },
+        required: ["name", "price"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_plan",
+      description: "Update a service plan by id or exact name.",
+      parameters: {
+        type: "object",
+        properties: {
+          plan_id: { type: "string" }, name: { type: "string" }, price: { type: "number" },
+          is_active: { type: "boolean" }, validity_days: { type: "number" },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_plan",
+      description: "Delete a service plan by id or exact name. This is permanent.",
+      parameters: {
+        type: "object",
+        properties: { plan_id: { type: "string" }, name: { type: "string" } },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_subscription",
+      description: "Create a subscription for a customer and plan.",
+      parameters: {
+        type: "object",
+        properties: {
+          customer_id: { type: "string" }, plan_id: { type: "string" },
+          pppoe_username: { type: "string" }, pppoe_password: { type: "string" },
+          status: { type: "string" },
+        },
+        required: ["customer_id", "plan_id"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_subscription",
+      description: "Update a subscription by id, including status, dates or credentials.",
+      parameters: {
+        type: "object",
+        properties: {
+          subscription_id: { type: "string" }, status: { type: "string" },
+          start_date: { type: "string" }, end_date: { type: "string" },
+          pppoe_username: { type: "string" }, pppoe_password: { type: "string" },
+        },
+        required: ["subscription_id"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "delete_subscription",
+      description: "Delete a subscription by id. This is permanent.",
+      parameters: {
+        type: "object",
+        properties: { subscription_id: { type: "string" } },
+        required: ["subscription_id"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_invoice",
+      description: "Create an invoice for a customer.",
+      parameters: {
+        type: "object",
+        properties: {
+          customer_id: { type: "string" }, total: { type: "number" },
+          due_date: { type: "string" }, description: { type: "string" },
+        },
+        required: ["customer_id", "total"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "update_invoice",
+      description: "Update an invoice by id (status, total, paid amount, due date).",
+      parameters: {
+        type: "object",
+        properties: {
+          invoice_id: { type: "string" }, status: { type: "string" },
+          total: { type: "number" }, paid_amount: { type: "number" }, due_date: { type: "string" },
+        },
+        required: ["invoice_id"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_payment",
+      description: "Record a payment for a customer.",
+      parameters: {
+        type: "object",
+        properties: {
+          customer_id: { type: "string" }, amount: { type: "number" },
+          method: { type: "string" }, reference: { type: "string" },
+        },
+        required: ["customer_id", "amount"],
+        additionalProperties: false,
+      },
+    },
+  },
 ];
 
-async function executeTool(name, args = {}) {
+const WRITE_TOOLS = new Set([
+  "create_customer", "update_customer", "delete_customer",
+  "create_plan", "update_plan", "delete_plan",
+  "create_subscription", "update_subscription", "delete_subscription",
+  "create_invoice", "update_invoice", "create_payment",
+]);
+
+async function resolveCustomer(billingData, args) {
+  const rows = await billingData.listCustomers();
+  const key = String(args.customer_id || args.account_number || "").toLowerCase();
+  return rows.find((c) => String(c.id).toLowerCase() === key ||
+    String(c.account_number || "").toLowerCase() === key) || null;
+}
+
+async function resolvePlan(billingData, args) {
+  const rows = await billingData.listPlans();
+  const key = String(args.plan_id || args.name || "").toLowerCase();
+  return rows.find((p) => String(p.id).toLowerCase() === key ||
+    String(p.name || "").toLowerCase() === key) || null;
+}
+
+async function auditWrite(userId, tool, args, result) {
+  try {
+    await db().query(
+      "INSERT INTO ai_action_logs (user_id, tool, args, result) VALUES ($1, $2, $3, $4)",
+      [userId || null, tool, JSON.stringify(args), JSON.stringify(result)],
+    );
+  } catch (error) {
+    logger.warn("Could not record AI action", { error: error.message });
+  }
+}
+
+async function executeTool(name, args = {}, context = {}) {
   const billingData = require("./billingData");
   const onlineStatus = require("./onlineStatus");
   const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
+
+  if (WRITE_TOOLS.has(name) && !context.allowWrites) {
+    return { error: "Write operations are disabled. Enable Allow Writes in Integrations → AI Assistant." };
+  }
+  const write = async (fn) => {
+    const result = await fn();
+    await auditWrite(context.userId, name, args, result);
+    return result;
+  };
 
   switch (name) {
     case "get_dashboard_summary": {
@@ -360,6 +640,121 @@ async function executeTool(name, args = {}) {
         paid_at: s.paid_at,
       }));
     }
+    case "create_customer":
+      return write(async () => {
+        const created = await billingData.createCustomer({
+          name: args.name,
+          email: args.email || "",
+          phone: args.phone || "",
+          address: args.address || "",
+          city: args.city || "",
+          status: args.status || "active",
+        });
+        return { created: true, id: created?.id, name: created?.name, account_number: created?.account_number };
+      });
+    case "update_customer":
+      return write(async () => {
+        const found = await resolveCustomer(billingData, args);
+        if (!found) {return { error: "Customer not found" };}
+        const data = {};
+        for (const key of ["name", "email", "phone", "address", "city", "status"]) {
+          if (args[key] !== undefined) {data[key] = args[key];}
+        }
+        const updated = await billingData.updateCustomer(found.id, data);
+        return { updated: true, id: found.id, name: updated?.name };
+      });
+    case "delete_customer":
+      return write(async () => {
+        const found = await resolveCustomer(billingData, args);
+        if (!found) {return { error: "Customer not found" };}
+        await billingData.deleteCustomer(found.id);
+        return { deleted: true, id: found.id, name: found.name };
+      });
+    case "create_plan":
+      return write(async () => {
+        const created = await billingData.createPlan({
+          name: args.name,
+          price: number(args.price),
+          plan_type: args.plan_type || "hotspot",
+          validity_days: args.validity_days,
+          validity_hours: args.validity_hours,
+          description: args.description || "",
+        });
+        return { created: true, id: created?.id, name: created?.name };
+      });
+    case "update_plan":
+      return write(async () => {
+        const found = await resolvePlan(billingData, args);
+        if (!found) {return { error: "Plan not found" };}
+        const data = {};
+        if (args.price !== undefined) {data.price = number(args.price);}
+        if (args.name !== undefined) {data.name = args.name;}
+        if (args.is_active !== undefined) {data.is_active = args.is_active;}
+        if (args.validity_days !== undefined) {data.validity_days = args.validity_days;}
+        const updated = await billingData.updatePlan(found.id, data);
+        return { updated: true, id: found.id, name: updated?.name };
+      });
+    case "delete_plan":
+      return write(async () => {
+        const found = await resolvePlan(billingData, args);
+        if (!found) {return { error: "Plan not found" };}
+        await billingData.deletePlan(found.id);
+        return { deleted: true, id: found.id, name: found.name };
+      });
+    case "create_subscription":
+      return write(async () => {
+        const created = await billingData.createSubscription({
+          customer_id: args.customer_id,
+          plan_id: args.plan_id,
+          pppoe_username: args.pppoe_username || "",
+          pppoe_password: args.pppoe_password || "",
+          status: args.status || "active",
+        });
+        return { created: true, id: created?.id, status: created?.status };
+      });
+    case "update_subscription":
+      return write(async () => {
+        const data = {};
+        for (const key of ["status", "start_date", "end_date", "pppoe_username", "pppoe_password"]) {
+          if (args[key] !== undefined) {data[key] = args[key];}
+        }
+        const updated = await billingData.updateSubscription(args.subscription_id, data);
+        return { updated: true, id: args.subscription_id, status: updated?.status };
+      });
+    case "delete_subscription":
+      return write(async () => {
+        await billingData.deleteSubscription(args.subscription_id);
+        return { deleted: true, id: args.subscription_id };
+      });
+    case "create_invoice":
+      return write(async () => {
+        const created = await billingData.createInvoice({
+          customer_id: args.customer_id,
+          total: number(args.total),
+          due_date: args.due_date || null,
+          description: args.description || "",
+        });
+        return { created: true, id: created?.id, total: created?.total };
+      });
+    case "update_invoice":
+      return write(async () => {
+        const data = {};
+        for (const key of ["status", "total", "paid_amount", "due_date"]) {
+          if (args[key] !== undefined) {data[key] = args[key];}
+        }
+        const updated = await billingData.updateInvoice(args.invoice_id, data);
+        return { updated: true, id: args.invoice_id, status: updated?.status };
+      });
+    case "create_payment":
+      return write(async () => {
+        const created = await billingData.createPayment({
+          customer_id: args.customer_id,
+          amount: number(args.amount),
+          method: args.method || "manual",
+          reference: args.reference || "",
+        });
+        return { created: true, id: created?.id, amount: created?.amount };
+      });
     default:
       return { error: `Unknown tool: ${name}` };
   }
@@ -407,13 +802,19 @@ function sanitizeHistory(history) {
     .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_MESSAGE_CHARS) }));
 }
 
-const SYSTEM_PROMPT = `You are the operations assistant for the Giraffe Hotspot billing system.
+function systemPrompt(allowWrites) {
+  const base = `You are the operations assistant for the Giraffe Hotspot billing system.
 Use the provided tools to fetch live data before answering. Never guess numbers, dates, customer names or statuses.
 If a tool is unavailable or returns an error, say so clearly.
-Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.
-You are read-only: never claim you changed, sent, suspended or deleted anything. If the user asks for an action, explain how to do it from the UI instead.`;
+Answer concisely with the exact figures you retrieved. Group related figures in short bullet lists.`;
+  return allowWrites
+    ? `${base}
+Full CRUD access is enabled. You may create, update and delete customers, plans, subscriptions, invoices and payments when the user asks. Always report exactly what you changed, including ids and names. For deletes, name the record you removed. Do not take actions the user did not ask for.`
+    : `${base}
+You are read-only: never claim you changed, sent, suspended or deleted anything. If the user asks for an action, explain how to enable it in Integrations → AI Assistant.`;
+}
 
-async function chat({ message, history = [], userId = null }) {
+async function chat({ message, history = [], userId = null, stream = false, onToken = null }) {
   if (!(await isConfigured())) {
     const error = new Error("AI is not configured. Add your provider credentials under Integrations → AI Assistant.");
     error.code = "AI_NOT_CONFIGURED";
@@ -426,8 +827,9 @@ async function chat({ message, history = [], userId = null }) {
     throw error;
   }
 
+  const cfg = await config();
   const messages = [
-    { role: "system", content: SYSTEM_PROMPT },
+    { role: "system", content: systemPrompt(cfg.allowWrites) },
     ...sanitizeHistory(history),
     { role: "user", content: text },
   ];
@@ -435,7 +837,7 @@ async function chat({ message, history = [], userId = null }) {
   const toolsUsed = [];
   const started = Date.now();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    const reply = await callModel(messages, TOOL_DEFINITIONS);
+    const reply = await callModel(messages, TOOL_DEFINITIONS, { stream, onToken });
     const toolCalls = Array.isArray(reply.tool_calls) ? reply.tool_calls : [];
     if (!toolCalls.length) {
       const answer = String(reply.content || "").trim();
@@ -459,7 +861,10 @@ async function chat({ message, history = [], userId = null }) {
       catch { args = {}; }
       let result;
       try {
-        result = await executeTool(name, args);
+        result = await executeTool(name, args, {
+          allowWrites: cfg.allowWrites,
+          userId,
+        });
       } catch (error) {
         result = { error: error.message };
       }
