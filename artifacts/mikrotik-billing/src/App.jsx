@@ -9,6 +9,7 @@ import { TopBar } from "./components/TopBar";
 import { Toast } from "./components/Toast";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { GlobalSearch } from "./components/GlobalSearch";
+import AiAssistant from "./components/AiAssistant";
 import { getToken } from "./lib/auth";
 
 // Page Loader Spinner Component
@@ -218,6 +219,9 @@ function App() {
                   <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
                     {/* Top Bar (desktop + tablet) */}
                     <TopBar />
+
+                    {/* Global AI billing assistant */}
+                    <AiAssistant />
 
                     {/* Mobile header bar */}
                     <div className="app-mobile-header lg:hidden flex items-center justify-between p-4">

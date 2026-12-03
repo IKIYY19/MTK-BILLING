@@ -23,13 +23,11 @@ import {
   TrendingUp,
   Clock,
   User,
-  Sparkles,
 } from "lucide-react";
 import { useToast } from "../hooks/useToast";
 import { useStore } from "../store";
 import { getUser } from "../lib/auth";
 import { pickGreeting } from "../lib/greetings";
-import AiAssistant from "../components/AiAssistant";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api";
 
@@ -373,7 +371,6 @@ export function Dashboard() {
   const [loadError, setLoadError] = useState("");
   const [lastRefresh, setLastRefresh] = useState(null);
   const [currencySymbol, setCurrencySymbol] = useState("KES");
-  const [aiOpen, setAiOpen] = useState(false);
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -454,13 +451,6 @@ export function Dashboard() {
               ? `Updated ${lastRefresh.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
               : "Waiting for data"}
           </span>
-          <button
-            type="button"
-            onClick={() => setAiOpen(true)}
-            className="dashboard-button dashboard-button-secondary"
-          >
-            <Sparkles aria-hidden="true" /> Ask AI
-          </button>
           <button
             type="button"
             onClick={() => navigate("/billing-customers")}
@@ -732,7 +722,6 @@ export function Dashboard() {
           </section>
         )}
       </div>
-      <AiAssistant open={aiOpen} onClose={() => setAiOpen(false)} />
     </div>
   );
 }
