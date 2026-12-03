@@ -146,8 +146,35 @@ async function collectOnlineStatus(connectionId = null) {
   };
 }
 
+// Presence reads hit RouterOS and can take seconds when the router is busy or
+// reconnecting. Cache the unscoped result briefly and dedupe concurrent calls
+// so the dashboard and other views don't each open their own router session.
+const PRESENCE_CACHE_TTL_MS = 15 * 1000;
+const presenceCache = { value: null, ts: 0, pending: null };
+
 async function getOnlineStatus(connectionId = null) {
-  return withPresenceTimeout(collectOnlineStatus(connectionId));
+  if (connectionId) {
+    return withPresenceTimeout(collectOnlineStatus(connectionId));
+  }
+  const now = Date.now();
+  if (presenceCache.value && now - presenceCache.ts < PRESENCE_CACHE_TTL_MS) {
+    return presenceCache.value;
+  }
+  if (presenceCache.pending) {
+    return presenceCache.pending;
+  }
+  presenceCache.pending = withPresenceTimeout(collectOnlineStatus())
+    .then((value) => {
+      presenceCache.value = value;
+      presenceCache.ts = Date.now();
+      presenceCache.pending = null;
+      return value;
+    })
+    .catch((error) => {
+      presenceCache.pending = null;
+      throw error;
+    });
+  return presenceCache.pending;
 }
 
 const STALE_SECONDS = 15 * 60;
