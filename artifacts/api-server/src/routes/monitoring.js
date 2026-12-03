@@ -10,6 +10,12 @@ const healthCheckService = require('../services/healthCheckService');
 // Get database connection
 const getDb = () => global.dbAvailable ? global.db : require('../db/memory');
 
+// Port counters from the previous request, used to calculate rates without
+// sleeping for a second sample inside the request.
+const portRateCache = new Map();
+const portResponseCache = new Map();
+const PORT_RESPONSE_TTL_MS = 10 * 1000;
+
 // ─── BANDWIDTH MONITORING ───
 
 // Get bandwidth history for a customer
@@ -229,21 +235,27 @@ router.get('/router-ports/:connection_id', async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
     const id = req.params.connection_id;
+    const cached = portResponseCache.get(id);
+    if (cached && Date.now() - cached.at < PORT_RESPONSE_TTL_MS) {
+      return res.json(cached.data);
+    }
     const [resource, board, interfaces, ethernet] = await Promise.all([
       manager.print(id, '/system/resource', 'board-name,version,platform,model'),
-      manager.print(id, '/routerboard', 'model,serial-number,board-name').catch(() => []),
+      manager.print(id, '/system/routerboard', 'model,serial-number,board-name').catch(() => []),
       manager.print(id, '/interface', '.id,name,type,mac-address,disabled,running,comment,rx-byte,tx-byte,rx-packet,tx-packet').catch(() => []),
       manager.print(id, '/interface/ethernet', '.id,name,status,speed,duplex,mac-address,rx-byte,tx-byte,rx-error,tx-error').catch(() => []),
     ]);
-    const sampleStarted = Date.now();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    const secondInterfaces = await manager
-      .print(id, '/interface', 'name,rx-byte,tx-byte')
-      .catch(() => []);
-    const sampleSeconds = Math.max((Date.now() - sampleStarted) / 1000, 0.1);
-    const secondByName = new Map(
-      (Array.isArray(secondInterfaces) ? secondInterfaces : []).map((item) => [item.name, item]),
+    const now = Date.now();
+    const previous = portRateCache.get(id);
+    const sampleSeconds = previous ? Math.max((now - previous.at) / 1000, 0.1) : 0;
+    const previousByName = previous?.counters || new Map();
+    const currentCounters = new Map(
+      (Array.isArray(interfaces) ? interfaces : []).map((item) => [
+        item.name,
+        { rx: Number(item['rx-byte'] || 0), tx: Number(item['tx-byte'] || 0) },
+      ]),
     );
+    portRateCache.set(id, { at: now, counters: currentCounters });
 
     const first = (rows) => (Array.isArray(rows) ? rows[0] : rows) || {};
     const info = { ...first(resource), ...first(board) };
@@ -265,22 +277,12 @@ router.get('/router-ports/:connection_id', async (req, res) => {
           duplex: eth.duplex || null,
           rx_bytes: iface['rx-byte'] || eth['rx-byte'] || '0',
           tx_bytes: iface['tx-byte'] || eth['tx-byte'] || '0',
-          rx_bps:
-            (Math.max(
-              0,
-              Number(secondByName.get(iface.name)?.['rx-byte'] || iface['rx-byte'] || 0) -
-                Number(iface['rx-byte'] || 0),
-            ) *
-              8) /
-            sampleSeconds,
-          tx_bps:
-            (Math.max(
-              0,
-              Number(secondByName.get(iface.name)?.['tx-byte'] || iface['tx-byte'] || 0) -
-                Number(iface['tx-byte'] || 0),
-            ) *
-              8) /
-            sampleSeconds,
+          rx_bps: sampleSeconds
+            ? (Math.max(0, Number(iface['rx-byte'] || 0) - (previousByName.get(iface.name)?.rx ?? Number(iface['rx-byte'] || 0))) * 8) / sampleSeconds
+            : 0,
+          tx_bps: sampleSeconds
+            ? (Math.max(0, Number(iface['tx-byte'] || 0) - (previousByName.get(iface.name)?.tx ?? Number(iface['tx-byte'] || 0))) * 8) / sampleSeconds
+            : 0,
           sample_seconds: Number(sampleSeconds.toFixed(2)),
           rx_packets: iface['rx-packet'] || eth['rx-packet'] || '0',
           tx_packets: iface['tx-packet'] || eth['tx-packet'] || '0',
@@ -288,14 +290,16 @@ router.get('/router-ports/:connection_id', async (req, res) => {
         };
       });
 
-    res.json({
+    const payload = {
       connection_id: id,
       model: info.model || info['board-name'] || 'Unknown',
       board_name: info['board-name'] || '',
       version: info.version || '',
       serial: info['serial-number'] || '',
       ports,
-    });
+    };
+    portResponseCache.set(id, { at: Date.now(), data: payload });
+    res.json(payload);
   } catch (e) {
     logger.error('Failed to collect router port data', { error: e.message });
     res.status(502).json({ error: e.message });
