@@ -365,6 +365,40 @@ async function executeTool(name, args = {}) {
   }
 }
 
+async function listModels({ provider, base_url, api_key, timeout_ms } = {}) {
+  const cfg = await config();
+  const resolvedProvider = String(provider || cfg.provider || "openai").toLowerCase();
+  const base = String(
+    base_url || cfg.baseUrl ||
+      DEFAULT_BASE_URLS[resolvedProvider] || DEFAULT_BASE_URLS.openai,
+  ).replace(/\/+$/, "");
+  const key = String(api_key || cfg.apiKey || "");
+  const timeout = Math.max(5000, Number(timeout_ms) || cfg.timeoutMs);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  timer.unref?.();
+  const headers = {};
+  if (key) {
+    headers.Authorization = `Bearer ${key}`;
+  }
+  try {
+    const response = await fetch(`${base}/models`, { headers, signal: controller.signal });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new Error(`Provider returned ${response.status}: ${body.slice(0, 300)}`);
+    }
+    const parsed = JSON.parse(body);
+    const rows = parsed?.data || parsed?.models || [];
+    const models = rows
+      .map((item) => (typeof item === "string" ? item : item?.id || item?.name))
+      .filter(Boolean)
+      .sort((a, b) => String(a).localeCompare(String(b)));
+    return { models, provider: resolvedProvider };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function sanitizeHistory(history) {
   if (!Array.isArray(history)) {return [];}
   return history
@@ -444,4 +478,4 @@ async function chat({ message, history = [], userId = null }) {
   };
 }
 
-module.exports = { chat, isConfigured, config, TOOL_DEFINITIONS };
+module.exports = { chat, isConfigured, config, listModels, TOOL_DEFINITIONS };

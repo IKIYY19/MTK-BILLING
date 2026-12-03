@@ -14,6 +14,17 @@ router.get("/status", async (req, res) => {
   });
 });
 
+router.post("/models", async (req, res) => {
+  try {
+    const { provider, base_url, api_key, timeout_ms } = req.body || {};
+    const result = await aiService.listModels({ provider, base_url, api_key, timeout_ms });
+    res.json(result);
+  } catch (error) {
+    logger.warn("AI model discovery failed", { error: error.message });
+    res.status(400).json({ error: error.message });
+  }
+});
+
 router.post("/chat", async (req, res) => {
   try {
     if (!(await aiService.isConfigured())) {

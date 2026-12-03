@@ -285,6 +285,9 @@ export default function IntegrationsSettings() {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [dirtyIds, setDirtyIds] = useState(new Set()); // track which integrations have unsaved changes
+  const [aiModels, setAiModels] = useState({});
+  const [aiModelsLoading, setAiModelsLoading] = useState({});
+  const [aiModelsError, setAiModelsError] = useState({});
   
   const toast = useToast();
 
@@ -361,6 +364,31 @@ export default function IntegrationsSettings() {
     ));
     // Mark this integration as dirty (has unsaved changes)
     setDirtyIds(prev => new Set([...prev, integration.id]));
+  };
+
+  const fetchAiModels = async (integration) => {
+    const cfg = integration?.config_data || {};
+    if (!cfg.provider && !cfg.base_url) {
+      return;
+    }
+    setAiModelsLoading(prev => ({ ...prev, [integration.id]: true }));
+    setAiModelsError(prev => ({ ...prev, [integration.id]: '' }));
+    try {
+      const { data } = await axios.post(`${API_URL}/ai/models`, {
+        provider: cfg.provider,
+        base_url: cfg.base_url,
+        api_key: cfg.api_key,
+        timeout_ms: cfg.timeout_ms,
+      });
+      setAiModels(prev => ({ ...prev, [integration.id]: data.models || [] }));
+    } catch (error) {
+      setAiModelsError(prev => ({
+        ...prev,
+        [integration.id]: error.response?.data?.error || 'Could not fetch models',
+      }));
+    } finally {
+      setAiModelsLoading(prev => ({ ...prev, [integration.id]: false }));
+    }
   };
 
   const toggleActive = async (integration) => {
@@ -575,6 +603,9 @@ export default function IntegrationsSettings() {
             value={value}
             onChange={(e) => updateConfig(integration, key, e.target.value)}
             onFocus={() => setEditingId(integration.id)}
+            onBlur={integration.service_name === 'ai_provider' && ['provider', 'base_url', 'api_key'].includes(key)
+              ? () => fetchAiModels(integration)
+              : undefined}
             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
             placeholder={placeholder}
           />
@@ -741,7 +772,8 @@ export default function IntegrationsSettings() {
             const isExpanded = expandedId === integration.id;
             const isEditing = editingId === integration.id;
             const isTesting = testing[integration.id];
-            const configKeys = Object.keys(integration.config_data || {});
+            const configKeys = Object.keys(integration.config_data || {})
+              .filter(key => !(integration.service_name === 'ai_provider' && key === 'model'));
             const docs = serviceDocs[integration.service_name] || { desc: `Configure settings for ${integration.display_name}.`, link: '#', tip: '' };
 
             return (
@@ -824,6 +856,53 @@ export default function IntegrationsSettings() {
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                       {configKeys.map(key => renderConfigField(integration, key))}
                     </div>
+
+                    {/* AI model auto-detection */}
+                    {integration.service_name === 'ai_provider' && (
+                      <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/[0.04] space-y-3">
+                        <div className="flex items-center justify-between gap-3 flex-wrap">
+                          <div>
+                            <p className="text-sm font-semibold text-blue-300">Available models</p>
+                            <p className="text-xs text-gray-400">
+                              Fill Provider, Base URL and API Key, then models are detected automatically.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => fetchAiModels(integration)}
+                            disabled={!!aiModelsLoading[integration.id]}
+                            className="px-3.5 py-2 rounded-lg border border-blue-500/30 text-blue-300 text-xs font-semibold hover:bg-blue-500/10 disabled:opacity-50"
+                          >
+                            {aiModelsLoading[integration.id] ? 'Detecting…' : 'Fetch models'}
+                          </button>
+                        </div>
+                        {(aiModels[integration.id] || []).length > 0 ? (
+                          <select
+                            value={integration.config_data.model || ''}
+                            onChange={(e) => updateConfig(integration, 'model', e.target.value)}
+                            onFocus={() => setEditingId(integration.id)}
+                            className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                          >
+                            <option value="" className="bg-[#10121a]">Select a model…</option>
+                            {aiModels[integration.id].map(model => (
+                              <option key={model} value={model} className="bg-[#10121a]">{model}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            type="text"
+                            value={integration.config_data.model || ''}
+                            onChange={(e) => updateConfig(integration, 'model', e.target.value)}
+                            onFocus={() => setEditingId(integration.id)}
+                            placeholder="Or type a model name manually"
+                            className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        )}
+                        {aiModelsError[integration.id] && (
+                          <p className="text-xs text-rose-400">{aiModelsError[integration.id]}</p>
+                        )}
+                      </div>
+                    )}
 
                     {/* Connection Message Banner */}
                     {integration.last_test_message && (
