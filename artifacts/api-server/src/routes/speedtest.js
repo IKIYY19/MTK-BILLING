@@ -318,6 +318,24 @@ router.delete("/results/:id", async (req, res) => {
   }
 });
 
+router.delete("/results", async (req, res) => {
+  try {
+    await ensureSpeedtestTable();
+    const db = getDb();
+    const connectionId = String(req.query.connection_id || "").trim();
+    const where = connectionId
+      ? scopedWhere(req, "WHERE connection_id = $1", [connectionId])
+      : scopedWhere(req, "WHERE 1=1", []);
+    const result = await db.query(
+      `DELETE FROM speedtest_results ${where.sql}`,
+      where.params,
+    );
+    res.json({ success: true, deleted: result.rowCount || 0 });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get("/results", async (req, res) => {
   try {
     await ensureSpeedtestTable();

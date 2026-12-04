@@ -174,6 +174,7 @@ export function SpeedTest() {
   const [samples, setSamples] = useState([]);
   const [result, setResult] = useState(null);
   const [history, setHistory] = useState([]);
+  const [selectedIds, setSelectedIds] = useState([]);
   const abortRef = useRef(null);
   const pingTimerRef = useRef(null);
   const latencyRef = useRef([]);
@@ -189,8 +190,10 @@ export function SpeedTest() {
     try {
       const { data } = await axios.get(`${API}/speedtest/history/${id}`);
       setHistory(Array.isArray(data) ? data : []);
+      setSelectedIds([]);
     } catch {
       setHistory([]);
+      setSelectedIds([]);
     }
   }, []);
 
@@ -324,6 +327,35 @@ export function SpeedTest() {
       await axios.delete(`${API}/speedtest/results/${id}`);
       await fetchHistory(selectedConnection);
       toast.success('Result deleted');
+    } catch (error) {
+      toast.error('Delete failed', error.response?.data?.error || error.message);
+    }
+  };
+
+  const allSelected = history.length > 0 && selectedIds.length === history.length;
+
+  const toggleAll = () => {
+    setSelectedIds(allSelected ? [] : history.map((test) => test.id));
+  };
+
+  const toggleOne = (id) => {
+    setSelectedIds((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
+  };
+
+  const deleteSelected = async () => {
+    if (selectedIds.length === 0) {return;}
+    const label = allSelected
+      ? `Delete all ${history.length} results?`
+      : `Delete ${selectedIds.length} selected result(s)?`;
+    if (!window.confirm(label)) {return;}
+    try {
+      if (allSelected) {
+        await axios.delete(`${API}/speedtest/results`, { params: { connection_id: selectedConnection } });
+      } else {
+        await Promise.all(selectedIds.map((id) => axios.delete(`${API}/speedtest/results/${id}`)));
+      }
+      await fetchHistory(selectedConnection);
+      toast.success(allSelected ? 'All results deleted' : 'Selected results deleted');
     } catch (error) {
       toast.error('Delete failed', error.response?.data?.error || error.message);
     }
@@ -496,15 +528,25 @@ export function SpeedTest() {
       <div className="st-card">
         <div className="st-card__head">
           <h2 className="st-card__title"><History size={16} /> Test history</h2>
-          <button className="st-btn st-btn--soft st-btn--sm" onClick={() => fetchHistory(selectedConnection)} disabled={!selectedConnection}>
-            <RefreshCw size={14} /> Refresh
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={history.length === 0} />
+              Select all
+            </label>
+            <button className="st-btn st-btn--soft st-btn--sm" onClick={deleteSelected} disabled={selectedIds.length === 0} title="Delete selected results">
+              <Trash2 size={14} /> Delete{selectedIds.length ? ` (${selectedIds.length})` : ''}
+            </button>
+            <button className="st-btn st-btn--soft st-btn--sm" onClick={() => fetchHistory(selectedConnection)} disabled={!selectedConnection}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+          </div>
         </div>
         {history.length > 0 ? (
           <div className="st-table-wrap">
             <table className="st-table">
               <thead>
                 <tr>
+                  <th><input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all results" /></th>
                   <th>Time</th>
                   <th>Download</th>
                   <th>Upload</th>
@@ -518,6 +560,7 @@ export function SpeedTest() {
               <tbody>
                 {history.map((test) => (
                   <tr key={test.id}>
+                    <td><input type="checkbox" checked={selectedIds.includes(test.id)} onChange={() => toggleOne(test.id)} aria-label="Select result" /></td>
                     <td>{test.timestamp ? new Date(test.timestamp).toLocaleString() : '—'}</td>
                     <td className="st-strong">{formatSpeed(test.download_speed)} {speedUnit(test.download_speed)}</td>
                     <td className="st-strong">{formatSpeed(test.upload_speed)} {speedUnit(test.upload_speed)}</td>
