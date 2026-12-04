@@ -231,6 +231,17 @@ router.get('/snmp/:connection_id', async (req, res) => {
 
 // ─── ROUTER HARDWARE / PORTS ───
 
+function withRouterTimeout(promise, ms = 4000, fallback = []) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      () => { clearTimeout(timer); resolve(fallback); },
+    );
+  });
+}
+
 router.get('/router-ports/:connection_id', async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
@@ -240,10 +251,10 @@ router.get('/router-ports/:connection_id', async (req, res) => {
       return res.json(cached.data);
     }
     const [resource, board, interfaces, ethernet] = await Promise.all([
-      manager.print(id, '/system/resource', 'board-name,version,platform,model'),
-      manager.print(id, '/system/routerboard', 'model,serial-number,board-name').catch(() => []),
-      manager.print(id, '/interface', '.id,name,type,mac-address,disabled,running,comment,rx-byte,tx-byte,rx-packet,tx-packet').catch(() => []),
-      manager.print(id, '/interface/ethernet', '.id,name,status,speed,duplex,mac-address,rx-byte,tx-byte,rx-error,tx-error').catch(() => []),
+      withRouterTimeout(manager.print(id, '/system/resource', 'board-name,version,platform,model')),
+      withRouterTimeout(manager.print(id, '/system/routerboard', 'model,serial-number,board-name')),
+      withRouterTimeout(manager.print(id, '/interface', '.id,name,type,mac-address,disabled,running,comment,rx-byte,tx-byte,rx-packet,tx-packet')),
+      withRouterTimeout(manager.print(id, '/interface/ethernet', '.id,name,status,speed,duplex,mac-address,rx-byte,tx-byte,rx-error,tx-error')),
     ]);
     const now = Date.now();
     const previous = portRateCache.get(id);
