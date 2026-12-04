@@ -473,7 +473,7 @@ const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "delete_all_customers",
-      description: "Permanently delete ALL customers, their subscriptions and their RouterOS PPPoE secrets. Only call this when the user explicitly asks to delete all clients, with confirm=true.",
+      description: "Permanently delete ALL customers, their subscriptions and their RouterOS PPPoE secrets. Only call this when the user explicitly asks to delete all clients, with confirm=true. Reports how many router secrets were removed.",
       parameters: {
         type: "object",
         properties: {
@@ -530,6 +530,18 @@ const WRITE_TOOLS = new Set([
   "create_invoice", "update_invoice", "create_payment",
   "onboard_pppoe_customer", "delete_all_customers",
 ]);
+
+async function routerReachable(ip, port = 8728, timeoutMs = 1200) {
+  const net = require("net");
+  return new Promise((resolve) => {
+    const socket = net.createConnection({ host: ip, port });
+    const finish = (value) => { socket.destroy(); resolve(value); };
+    socket.setTimeout(timeoutMs);
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
 
 async function resolveCustomer(billingData, args) {
   const rows = await billingData.listCustomers();
@@ -1011,7 +1023,45 @@ async function executeTool(name, args = {}, context = {}) {
         if (args.confirm !== true) {
           return { error: "Confirmation required. Set confirm=true when the user explicitly asked to delete all clients." };
         }
+        const manager = require("./routerConnectionManager");
+        const connections = await db().query(
+          "SELECT id, name, ip_address FROM mikrotik_connections WHERE is_online = true",
+        );
+        const reachability = new Map();
+        await Promise.all(connections.rows.map(async (connection) => {
+          reachability.set(
+            connection.id,
+            await routerReachable(connection.ip_address).catch(() => false),
+          );
+        }));
+        const defaultRouter = connections.rows[0]?.id || null;
         const subscriptions = await billingData.listSubscriptions();
+        let routerSecretsRemoved = 0;
+        let routerSecretsSkipped = 0;
+        for (const sub of subscriptions) {
+          const username = String(sub.pppoe_username || "").trim();
+          if (!username) {continue;}
+          const routerId = sub.mikrotik_connection_id || defaultRouter;
+          if (!routerId) {continue;}
+          if (!reachability.get(routerId)) {
+            routerSecretsSkipped += 1;
+            continue;
+          }
+          try {
+            const secrets = await manager.print(routerId, "/ppp/secret", ".id,name");
+            const match = secrets.find((secret) => secret.name === username);
+            if (match) {
+              await manager.executeCommand(routerId, "/ppp/secret/remove", {
+                numbers: match[".id"] || match.name,
+              });
+              routerSecretsRemoved += 1;
+            }
+          } catch (error) {
+            logger.warn("Could not remove PPPoE secret during bulk delete", {
+              username, routerId, error: error.message,
+            });
+          }
+        }
         for (const sub of subscriptions) {
           await billingData.deleteSubscription(sub.id).catch(() => {});
         }
@@ -1024,6 +1074,8 @@ async function executeTool(name, args = {}, context = {}) {
           deleted: true,
           subscriptions_deleted: subscriptions.length,
           customers_deleted: customers.length,
+          router_secrets_removed: routerSecretsRemoved,
+          router_secrets_skipped: routerSecretsSkipped,
           remaining_customers: remaining.rows[0]?.n ?? 0,
           reason: args.reason || null,
         };
