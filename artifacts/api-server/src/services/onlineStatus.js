@@ -12,7 +12,7 @@ function db() {
   return global.db || require("../db/memory");
 }
 
-const PRESENCE_TIMEOUT_MS = 5000;
+const PRESENCE_TIMEOUT_MS = 2000;
 
 function withPresenceTimeout(promise) {
   return new Promise((resolve) => {
