@@ -89,7 +89,9 @@ services:
       WG_TUNNEL_PORT: ${WG_PORT:-${WG_TUNNEL_PORT:-51820}}
       WG_INTERFACE: ${WG_INTERFACE:-wg-billing}
       WG_PERSISTENT_KEEPALIVE: ${WG_PERSISTENT_KEEPALIVE:-25}
+      BASE_URL: ${APP_URL:-http://localhost:5080}
       MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
+      MPESA_C2B_SECRET: ${MPESA_C2B_SECRET:-}
       CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-${APP_URL:-http://localhost:5080}/hotspot}
     ports:
       - "${APP_PORT:-5080}:5000"
