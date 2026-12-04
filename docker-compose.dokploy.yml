@@ -1,11 +1,16 @@
-# Dokploy deployment (lite stack).
-# Dokploy's Traefik handles public HTTPS on 80/443, so Caddy is intentionally
-# omitted here. Set the domain on this compose service in Dokploy's Domains tab.
+# Portable billing stack: app + PostgreSQL + FreeRADIUS + WireGuard.
+# Works on Dokploy, plain Docker Engine, or any Compose-compatible host.
 #
-# Required environment variables in Dokploy (Environment tab):
-#   DOMAIN, APP_URL, PUBLIC_APP_URL, VITE_PUBLIC_APP_URL, CORS_ORIGIN,
+# Copy .env.example to .env and set at minimum:
 #   DB_PASSWORD, JWT_SECRET, ENCRYPTION_KEY, RADIUS_SECRET,
-#   INITIAL_ADMIN_EMAIL, INITIAL_ADMIN_PASSWORD, MPESA_CALLBACK_URL
+#   INITIAL_ADMIN_EMAIL, INITIAL_ADMIN_PASSWORD
+# Optional (for public links / M-Pesa callbacks):
+#   APP_URL (e.g. https://billing.example.com), CORS_ORIGIN,
+#   MPESA_CALLBACK_URL, CAPPORT_PORTAL_URL, DOMAIN
+#
+# Ports: APP_PORT (default 5080), RADIUS ports, WG_PORT.
+# On Dokploy, set the domain on this compose service in the Domains tab and
+# leave APP_URL pointing at that public URL. Traefik handles 80/443.
 
 services:
   postgres:
@@ -41,9 +46,9 @@ services:
       postgres:
         condition: service_healthy
     ports:
-      - "1812:1812/udp"
-      - "1813:1813/udp"
-      - "3799:3799/udp"
+      - "${RADIUS_AUTH_PORT:-1812}:1812/udp"
+      - "${RADIUS_ACCT_PORT:-1813}:1813/udp"
+      - "${RADIUS_COA_PORT:-3799}:3799/udp"
     restart: unless-stopped
 
   app:
@@ -56,9 +61,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: 5000
-      APP_URL: http://192.168.100.19:5080
-      PUBLIC_APP_URL: http://192.168.100.19:5080
-      VITE_PUBLIC_APP_URL: http://192.168.100.19:5080
+      APP_URL: ${APP_URL:-http://localhost:5080}
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-${APP_URL:-http://localhost:5080}}
+      VITE_PUBLIC_APP_URL: ${VITE_PUBLIC_APP_URL:-${APP_URL:-http://localhost:5080}}
       DATABASE_URL: ""
       DB_HOST: postgres
       DB_PORT: 5432
@@ -69,26 +74,32 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD}
-      CORS_ORIGIN: https://192.168.100.19,http://192.168.100.19:5080
+      CORS_ORIGIN: ${CORS_ORIGIN:-${APP_URL:-http://localhost:5080}}
       RADIUS_SERVER: radius
       RADIUS_SECRET: ${RADIUS_SECRET}
       ENABLE_ROUTER_CONNECTIVITY: ${ENABLE_ROUTER_CONNECTIVITY:-true}
       ENABLE_MONITORING_API: ${ENABLE_MONITORING_API:-true}
-      MONITORING_WS_INTERVAL_MS: "30000"
+      MONITORING_WS_INTERVAL_MS: ${MONITORING_WS_INTERVAL_MS:-30000}
       TR069_ACS_URL: ""
       TR069_NBI_URL: ""
       DNS_ADBLOCK_PUBLIC_BASE_URL: ${DNS_ADBLOCK_PUBLIC_BASE_URL:-}
       DNS_ADBLOCK_FEED_SECRET: ${DNS_ADBLOCK_FEED_SECRET:-}
       WG_SERVER_ENDPOINT: ${WG_SERVER_ENDPOINT:-${DOMAIN:-}}
       WG_TUNNEL_SUBNET: ${WG_TUNNEL_SUBNET:-10.200.0}
-      WG_TUNNEL_PORT: ${WG_TUNNEL_PORT:-51820}
+      WG_TUNNEL_PORT: ${WG_PORT:-${WG_TUNNEL_PORT:-51820}}
       WG_INTERFACE: ${WG_INTERFACE:-wg-billing}
       WG_PERSISTENT_KEEPALIVE: ${WG_PERSISTENT_KEEPALIVE:-25}
-      MPESA_CALLBACK_URL: http://192.168.100.19:5080/api/mpesa/callback
-      CAPPORT_PORTAL_URL: http://192.168.100.19:5080/hotspot
+      MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
+      CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-${APP_URL:-http://localhost:5080}/hotspot}
     ports:
-      - "5080:5000"
-      - "51820:51820/udp"
+      - "${APP_PORT:-5080}:5000"
+      - "${WG_PORT:-51820}:51820/udp"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
     cap_add:
       - NET_ADMIN
     devices:
