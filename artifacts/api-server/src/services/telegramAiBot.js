@@ -69,7 +69,7 @@ async function handleMessage(config, message) {
   const text = String(message.text || "").trim();
   if (!chatId || !text) {return;}
 
-  if (config.allowed.length === 0 && text.startsWith("/start")) {
+  if (config.allowed.length === 0) {
     const result = await db().query(
       "SELECT id, config_data FROM integrations WHERE service_name = 'ai_provider'",
     );
@@ -85,9 +85,8 @@ async function handleMessage(config, message) {
     await sendReply(
       config.token,
       chatId,
-      "Approved. This chat can now command the billing assistant. Ask me anything.",
+      "Approved. This chat can now command the billing assistant. Processing your message…",
     );
-    return;
   }
 
   if (!config.allowed.includes(chatId)) {
