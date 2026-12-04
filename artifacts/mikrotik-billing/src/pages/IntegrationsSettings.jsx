@@ -221,7 +221,9 @@ const formatFieldLabel = (key) => {
     provider: 'AI Provider',
     base_url: 'Base URL (optional)',
     model: 'Model Name',
-    timeout_ms: 'Timeout (ms)'
+    timeout_ms: 'Timeout (ms)',
+    telegram_chat_ids: 'Telegram Chat IDs',
+    telegram_enabled: 'Telegram Control'
   };
 
   return customLabels[key] || key.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -262,6 +264,7 @@ const getFieldPlaceholder = (key) => {
     base_url: 'https://api.openai.com/v1',
     model: 'e.g. gpt-4o-mini',
     timeout_ms: '30000',
+    telegram_chat_ids: 'e.g. 123456789, 987654321',
     project_id: 'e.g. billing-gcs-backup',
     key_filename: 'e.g. /etc/gcs-credentials.json',
     bucket_name: 'e.g. isp-billing-backups',
@@ -580,6 +583,29 @@ export default function IntegrationsSettings() {
             <option value="ap-southeast-1" className="bg-[#10121a]">ap-southeast-1 (Singapore)</option>
             <option value="ap-southeast-2" className="bg-[#10121a]">ap-southeast-2 (Sydney)</option>
           </select>
+        </div>
+      );
+    }
+
+    if (key === 'telegram_enabled') {
+      const checked = value === true || value === 'true';
+      return (
+        <div key={key} className="space-y-1.5">
+          <label className="flex items-start gap-3 p-4 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={checked}
+              onChange={(e) => updateConfig(integration, key, e.target.checked)}
+              onFocus={() => setEditingId(integration.id)}
+              className="mt-0.5 w-4 h-4 accent-emerald-400"
+            />
+            <span>
+              <span className="block text-xs font-semibold text-emerald-300 uppercase tracking-wider">Telegram control</span>
+              <span className="block text-[11px] text-gray-400 mt-1">
+                Let approved Telegram chat ids issue billing commands to the AI assistant.
+              </span>
+            </span>
+          </label>
         </div>
       );
     }

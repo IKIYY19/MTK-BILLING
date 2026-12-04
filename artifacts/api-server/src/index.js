@@ -1066,6 +1066,13 @@ const startServer = async () => {
           });
         }
 
+        // Start Telegram → billing AI bridge (polling, no public webhook needed)
+        try {
+          require("./services/telegramAiBot").start();
+        } catch (error) {
+          logger.warn("Could not start Telegram AI bridge", { error: error.message });
+        }
+
         // Initialize Slack notifier with stored webhook URL
         try {
           if (dbAvailable) {
