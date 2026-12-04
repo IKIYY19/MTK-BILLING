@@ -940,6 +940,17 @@ router.post('/network/wireguard/peer', async (req, res) => {
 // Aggregates router health, IP pool usage, active PPPoE sessions,
 // and RADIUS NAS status into a single API response
 // ──────────────────────────────────────────────────────────────────
+function withRouterTimeout(promise, ms = 3000, fallback = []) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref?.();
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      () => { clearTimeout(timer); resolve(fallback); },
+    );
+  });
+}
+
 router.get('/network/management/dashboard', async (req, res) => {
   try {
     const db = global.db || require('../db/memory');
@@ -1049,7 +1060,9 @@ router.get('/network/management/dashboard', async (req, res) => {
       }
 
       try {
-        const resources = await routerConnectionManager.executeCommand(device, '/system/resource/print');
+        const resources = await withRouterTimeout(
+          routerConnectionManager.executeCommand(device, '/system/resource/print'),
+        );
         const resource = Array.isArray(resources) ? resources[0] || {} : {};
         const cpuLoad = parseFloat(resource['cpu-load'] || 0);
         const totalMem = parseBytes(resource['total-memory']);
@@ -1071,7 +1084,9 @@ router.get('/network/management/dashboard', async (req, res) => {
 
         // Get PPPoE active count from this router
         try {
-          const pppoeActive = await routerConnectionManager.print(device, '/ppp/active');
+          const pppoeActive = await withRouterTimeout(
+            routerConnectionManager.print(device, '/ppp/active'),
+          );
           const sessions = Array.isArray(pppoeActive) ? pppoeActive : [];
           routerEntry.activePPPoE = sessions.length;
 
