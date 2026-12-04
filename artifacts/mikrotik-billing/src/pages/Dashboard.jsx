@@ -31,6 +31,21 @@ import { pickGreeting } from "../lib/greetings";
 
 const API_URL = import.meta.env.VITE_API_URL || "/api";
 
+async function getWithRetry(url, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await axios.get(url);
+    } catch (error) {
+      lastError = error;
+      if (i < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+
 function SummaryMetric({ label, value, prefix = "", trend, trendLabel, onClick }) {
   const formattedValue = (Number(value) || 0).toLocaleString();
   const isPositive = Number(trend) >= 0;
@@ -377,8 +392,8 @@ export function Dashboard() {
   const fetchDashboardData = async () => {
     try {
       const [statsRes, actionsRes, settingsRes, churnRes] = await Promise.all([
-        axios.get(`${API_URL}/dashboard/stats`),
-        axios.get(`${API_URL}/dashboard/quick-actions`),
+        getWithRetry(`${API_URL}/dashboard/stats`),
+        getWithRetry(`${API_URL}/dashboard/quick-actions`),
         axios.get(`${API_URL}/settings`).catch(() => ({ data: {} })),
         axios.get(`${API_URL}/analytics/churn-report`).catch(() => ({ data: null })),
       ]);

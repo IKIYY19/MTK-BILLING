@@ -10,6 +10,21 @@ import { Button } from '../../components/ui/button';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
+async function getWithRetry(url, attempts = 3) {
+  let lastError;
+  for (let i = 0; i < attempts; i += 1) {
+    try {
+      return await axios.get(url);
+    } catch (error) {
+      lastError = error;
+      if (i < attempts - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 500 * (i + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+
 /* ── Utility ── */
 function formatBytes(bytes) {
   if (!bytes || bytes === 0) return '0 B';
@@ -261,7 +276,7 @@ export function NetworkManagementDashboard() {
     try {
       setRefreshing(true);
       const [res, trafficRes] = await Promise.all([
-        axios.get(`${API}/network/management/dashboard`),
+        getWithRetry(`${API}/network/management/dashboard`),
         axios.get(`${API}/network/realtime`).catch(() => ({ data: null })),
       ]);
       setData(res.data);
