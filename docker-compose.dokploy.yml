@@ -51,6 +51,20 @@ services:
       - "${RADIUS_COA_PORT:-3799}:3799/udp"
     restart: unless-stopped
 
+  # Optional: public HTTPS via Cloudflare Tunnel (no inbound ports required).
+  # Enable by adding CLOUDFLARE_TUNNEL_TOKEN to the environment and setting
+  # COMPOSE_PROFILES=tunnel. In Cloudflare, point the tunnel's Public Hostname
+  # at http://app:5000.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - app
+    restart: unless-stopped
+
   app:
     build:
       context: .
