@@ -60,6 +60,7 @@ services:
     profiles: ["tunnel"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      TUNNEL_LOGLEVEL: ${TUNNEL_LOGLEVEL:-debug}
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN:-}
     depends_on:
       - app
