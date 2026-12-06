@@ -49,6 +49,13 @@ export function SignupPage() {
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
         callback: async (r) => {
+          if (!r?.credential) {
+            setError(
+              "Google was blocked. Add https://billing.giraffenetworks.online to Authorized JavaScript origins in Google Cloud, then retry.",
+            );
+            setGoogleLoading(false);
+            return;
+          }
           try {
             const res = await axios.post(`${API}/auth/google`, {
               credential: r.credential,

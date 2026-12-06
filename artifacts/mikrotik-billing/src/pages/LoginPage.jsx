@@ -58,6 +58,12 @@ export default function LoginPage() {
       window.google.accounts.id.initialize({
         client_id: GOOGLE_CLIENT_ID,
         callback: async (r) => {
+          if (!r?.credential) {
+            toast.error(
+              "Google was blocked. Add https://billing.giraffenetworks.online to Authorized JavaScript origins in Google Cloud, then retry.",
+            );
+            return;
+          }
           setLoading(true);
           try {
             const res = await axios.post(`${API_URL}/auth/google`, {
@@ -66,8 +72,12 @@ export default function LoginPage() {
             setAuth(res.data.token, res.data.user);
             toast.success(`Welcome ${res.data.user.name}`);
             navigate("/");
-          } catch {
-            toast.error("Google sign-in failed");
+          } catch (err) {
+            toast.error(
+              err.response?.data?.error ||
+                err.message ||
+                "Google sign-in failed",
+            );
             setLoading(false);
           }
         },
