@@ -21,6 +21,65 @@ const getDb = () => (global.dbAvailable ? global.db : require("../db/memory"));
 const publicRegistrationEnabled =
   process.env.ALLOW_PUBLIC_REGISTRATION === "true";
 
+// ─── Login lockout (per email + IP) ───
+// Stops credential stuffing even when requests come from different IPs over
+// time. In-memory state is fine for a single app container.
+const loginAttempts = new Map();
+const MAX_FAILED_LOGINS = 5;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+function loginKey(email, req) {
+  return `${String(email || "").trim().toLowerCase()}:${req.ip}`;
+}
+
+function lockedFor(key) {
+  const entry = loginAttempts.get(key);
+  if (!entry) {return 0;}
+  if (entry.lockedUntil && entry.lockedUntil > Date.now()) {
+    return Math.ceil((entry.lockedUntil - Date.now()) / 1000);
+  }
+  if (entry.since && Date.now() - entry.since > LOGIN_WINDOW_MS) {
+    loginAttempts.delete(key);
+  }
+  return 0;
+}
+
+function recordFailedAttempt(key) {
+  const entry = loginAttempts.get(key) || { count: 0, since: Date.now(), lockedUntil: 0 };
+  if (Date.now() - entry.since > LOGIN_WINDOW_MS) {
+    entry.count = 0;
+    entry.since = Date.now();
+  }
+  entry.count += 1;
+  if (entry.count >= MAX_FAILED_LOGINS) {
+    entry.lockedUntil = Date.now() + LOGIN_LOCK_MS;
+  }
+  loginAttempts.set(key, entry);
+  return entry.count;
+}
+
+function clearFailedAttempts(key) {
+  loginAttempts.delete(key);
+}
+
+function loginFailure(req, res, key, status, error) {
+  const count = recordFailedAttempt(key);
+  opsAlertService.recordFailedLogin(req, req.body?.email);
+  audit.userLoginFailed(req.body?.email, req);
+  if (count >= MAX_FAILED_LOGINS) {
+    logger.warn("Login locked after repeated failures", {
+      email: req.body?.email, ip: req.ip, count,
+    });
+  }
+  return res.status(status).json({
+    error,
+    ...(count >= MAX_FAILED_LOGINS
+      ? { retry_after_seconds: Math.ceil(LOGIN_LOCK_MS / 1000) }
+      : {}),
+  });
+}
+
 // ─── REGISTER ───
 router.post("/register", authLimiter, async (req, res) => {
   try {
@@ -100,9 +159,18 @@ router.post("/login", authLimiter, async (req, res) => {
     const { email, password } = req.body;
     if (!email || !password)
       {return res.status(400).json({ error: "email and password required" });}
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const attemptKey = loginKey(normalizedEmail, req);
+    const lockedSeconds = lockedFor(attemptKey);
+    if (lockedSeconds) {
+      return res.status(429).json({
+        error: "Too many failed login attempts. Try again later.",
+        retry_after_seconds: lockedSeconds,
+      });
+    }
 
     const user = await db.query("SELECT * FROM users WHERE email = $1", [
-      email,
+      normalizedEmail,
     ]);
     if (user.rows.length === 0) {
       const ldapUser = await ldapAuth.authenticateUser(email, password);
@@ -124,14 +192,13 @@ router.post("/login", authLimiter, async (req, res) => {
           JWT_SECRET, { expiresIn: JWT_EXPIRES },
         );
         await audit.userLogin(newUser.rows[0], req);
+        clearFailedAttempts(attemptKey);
         logger.info("LDAP user logged in", { email, role: newUser.rows[0].role, ip: req.ip });
         return res.json({ token: ldapToken, user: { id: newUser.rows[0].id, email, name: newUser.rows[0].name, role: newUser.rows[0].role }, ldap: true });
       }
 
-      await audit.userLoginFailed(email, req);
-      opsAlertService.recordFailedLogin(req, email);
       logger.warn("Login failed - user not found", { email, ip: req.ip });
-      return res.status(401).json({ error: "Invalid credentials" });
+      return loginFailure(req, res, attemptKey, 401, "Invalid credentials");
     }
 
     const valid = await bcrypt.compare(password, user.rows[0].password_hash);
@@ -156,9 +223,7 @@ router.post("/login", authLimiter, async (req, res) => {
             secret: user.rows[0].two_factor_secret,
           });
           if (!ldapCodeValid) {
-            await audit.userLoginFailed(email, req);
-            opsAlertService.recordFailedLogin(req, email);
-            return res.status(401).json({ error: "Invalid 2FA code" });
+            return loginFailure(req, res, attemptKey, 401, "Invalid 2FA code");
           }
         }
         const token = jwt.sign(
@@ -166,18 +231,17 @@ router.post("/login", authLimiter, async (req, res) => {
           JWT_SECRET, { expiresIn: JWT_EXPIRES },
         );
         await audit.userLogin(user.rows[0], req);
+        clearFailedAttempts(attemptKey);
         logger.info("LDAP fallback login", { email, role: user.rows[0].role, ip: req.ip });
         return res.json({ token, user: { id: user.rows[0].id, email, name: user.rows[0].name, role: user.rows[0].role }, ldap: true });
       }
 
-      await audit.userLoginFailed(email, req);
-      opsAlertService.recordFailedLogin(req, email);
       logger.warn("Login failed - invalid password", {
         email,
         userId: user.rows[0].id,
         ip: req.ip,
       });
-      return res.status(401).json({ error: "Invalid credentials" });
+      return loginFailure(req, res, attemptKey, 401, "Invalid credentials");
     }
 
     // Check 2FA
@@ -201,12 +265,11 @@ router.post("/login", authLimiter, async (req, res) => {
       });
 
       if (!isValid) {
-        await audit.userLoginFailed(email, req);
-      opsAlertService.recordFailedLogin(req, email);
-        return res.status(401).json({ error: "Invalid 2FA code" });
+        return loginFailure(req, res, attemptKey, 401, "Invalid 2FA code");
       }
     }
 
+    clearFailedAttempts(attemptKey);
     await db.query(
       "UPDATE users SET last_login_at = CURRENT_TIMESTAMP, is_online = true WHERE id = $1",
       [user.rows[0].id],
@@ -254,6 +317,44 @@ router.post("/login", authLimiter, async (req, res) => {
     await audit.userLoginError(req);
     logger.error("Login error", { error: e.message, email: req.body.email });
     res.status(500).json({ error: e.message });
+  }
+});
+
+// ─── CHANGE PASSWORD (self-service) ───
+router.post("/change-password", authenticate, authLimiter, async (req, res) => {
+  try {
+    const { current_password, new_password } = req.body || {};
+    if (!current_password || !new_password) {
+      return res.status(400).json({ error: "current_password and new_password are required" });
+    }
+    if (String(new_password).length < 12) {
+      return res.status(400).json({ error: "New password must be at least 12 characters" });
+    }
+    const db = getDb();
+    const result = await db.query("SELECT * FROM users WHERE id = $1", [req.user?.id]);
+    if (result.rows.length === 0) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    const user = result.rows[0];
+    if (user.google_id && !user.password_hash) {
+      return res.status(400).json({ error: "This account uses Google sign-in" });
+    }
+    const valid = await bcrypt.compare(current_password, user.password_hash || "");
+    if (!valid) {
+      await audit.userLoginFailed(user.email, req);
+      return res.status(401).json({ error: "Current password is incorrect" });
+    }
+    const hash = await bcrypt.hash(new_password, 12);
+    await db.query(
+      "UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+      [hash, user.id],
+    );
+    logger.info("Password changed", { userId: user.id, ip: req.ip });
+    audit.userUpdated?.(user, req.user, req);
+    res.json({ success: true });
+  } catch (e) {
+    logger.error("Change password error", { error: e.message, userId: req.user?.id });
+    res.status(500).json({ error: "Could not change password" });
   }
 });
 
