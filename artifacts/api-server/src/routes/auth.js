@@ -580,11 +580,11 @@ router.post("/google", authLimiter, async (req, res) => {
       .map((domain) => domain.trim().toLowerCase())
       .filter(Boolean);
     const emailDomain = email.split("@")[1]?.toLowerCase();
+    const allowedEmails = (process.env.GOOGLE_ALLOWED_EMAILS || "")
+      .split(",")
+      .map((value) => value.trim().toLowerCase())
+      .filter(Boolean);
     if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
-      const allowedEmails = (process.env.GOOGLE_ALLOWED_EMAILS || "")
-        .split(",")
-        .map((value) => value.trim().toLowerCase())
-        .filter(Boolean);
       if (!allowedEmails.includes(email.toLowerCase())) {
         return res.status(403).json({ error: "Google account is not allowed" });
       }
@@ -594,17 +594,25 @@ router.post("/google", authLimiter, async (req, res) => {
     let user = await db.query("SELECT * FROM users WHERE email = $1", [email]);
 
     if (user.rows.length === 0) {
-      if (allowedDomains.length === 0) {
+      if (allowedDomains.length === 0 && allowedEmails.length === 0) {
         return res.status(403).json({
-          error: "Google sign-in requires an existing account or GOOGLE_ALLOWED_DOMAINS",
+          error: "Google sign-in requires an existing account or an allowlist",
         });
       }
-      // Create new user
+      // Create new user. Resolve the tenant the same way other auth paths do —
+      // a missing tenant_id produces a token that cannot access tenant data.
       const id = uuidv4();
+      let tenantId = req.tenantId || null;
+      if (!tenantId) {
+        const tenantResult = await db.query(
+          "SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1",
+        );
+        tenantId = tenantResult.rows[0]?.id || null;
+      }
       await db.query(
-        `INSERT INTO users (id, email, name, role, google_id, avatar_url, password_hash)
-         VALUES ($1, $2, $3, 'staff', $4, $5, '')`,
-        [id, email, name || email.split("@")[0], googleId, picture || ""],
+        `INSERT INTO users (id, email, name, role, google_id, avatar_url, password_hash, tenant_id)
+         VALUES ($1, $2, $3, 'staff', $4, $5, '', $6)`,
+        [id, email, name || email.split("@")[0], googleId, picture || "", tenantId],
       );
       user = await db.query("SELECT * FROM users WHERE id = $1", [id]);
     } else {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import axios from "axios";
 import { Shield, Eye, EyeOff, Loader as Loader2 } from "lucide-react";
 import { useToast } from "../hooks/useToast";
@@ -290,6 +290,16 @@ export default function LoginPage() {
                   )}
                 </button>
               </form>
+              <div className="pt-2 text-center text-sm text-zinc-500">
+                New customer?{" "}
+                <Link
+                  to="/signup"
+                  className="font-semibold transition-colors hover:underline"
+                  style={{ color: primary }}
+                >
+                  Create an account
+                </Link>
+              </div>
             </div>
           )}
           {step === "2fa" && (
