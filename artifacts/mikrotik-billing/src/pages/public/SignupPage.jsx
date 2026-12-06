@@ -52,14 +52,19 @@ export function SignupPage() {
           try {
             const res = await axios.post(`${API}/auth/google`, {
               credential: r.credential,
+              signup: true,
             });
             localStorage.setItem("auth_token", res.data.token);
             localStorage.setItem("auth_user", JSON.stringify(res.data.user));
             sessionStorage.setItem("signup_name", res.data.user.name || "");
             sessionStorage.setItem("signup_email", res.data.user.email || "");
             navigate("/plans");
-          } catch {
-            setError("Google sign-up failed. Please try again.");
+          } catch (err) {
+            setError(
+              err.response?.data?.error ||
+                err.message ||
+                "Google sign-up failed. Please try again.",
+            );
             setGoogleLoading(false);
           }
         },

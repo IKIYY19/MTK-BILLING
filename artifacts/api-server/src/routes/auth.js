@@ -554,9 +554,12 @@ router.get("/2fa/status", authenticate, async (req, res) => {
 // ─── GOOGLE OAUTH ───
 router.post("/google", authLimiter, async (req, res) => {
   try {
-    const { credential } = req.body;
+    const { credential, signup } = req.body;
     if (!credential)
       {return res.status(400).json({ error: "Missing credential" });}
+    // The signup page allows any verified Google account to register as a
+    // customer; staff/admin sign-in stays restricted to the allowlist.
+    const isSignup = signup === true;
 
     const clientId = process.env.GOOGLE_CLIENT_ID;
     if (!clientId)
@@ -584,21 +587,36 @@ router.post("/google", authLimiter, async (req, res) => {
       .split(",")
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean);
-    if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
-      if (!allowedEmails.includes(email.toLowerCase())) {
-        return res.status(403).json({ error: "Google account is not allowed" });
-      }
-    }
+    const isAllowed =
+      allowedDomains.includes(emailDomain) ||
+      allowedEmails.includes(email.toLowerCase());
 
     const db = getDb();
     let user = await db.query("SELECT * FROM users WHERE email = $1", [email]);
+    const linkedUser =
+      user.rows.length > 0 && user.rows[0].google_id === googleId;
+
+    // Refuse to silently re-bind an existing account to a different Google ID.
+    if (
+      user.rows.length > 0 &&
+      user.rows[0].google_id &&
+      user.rows[0].google_id !== googleId
+    ) {
+      logger.warn("Google sign-in rejected", {
+        email, reason: "linked to a different Google account", isSignup,
+      });
+      return res.status(403).json({
+        error: "This email is linked to a different Google account",
+      });
+    }
+    if (!isSignup && !isAllowed && !linkedUser) {
+      logger.warn("Google sign-in rejected", {
+        email, reason: "account not allowlisted", isSignup,
+      });
+      return res.status(403).json({ error: "Google account is not allowed" });
+    }
 
     if (user.rows.length === 0) {
-      if (allowedDomains.length === 0 && allowedEmails.length === 0) {
-        return res.status(403).json({
-          error: "Google sign-in requires an existing account or an allowlist",
-        });
-      }
       // Create new user. Resolve the tenant the same way other auth paths do —
       // a missing tenant_id produces a token that cannot access tenant data.
       const id = uuidv4();
@@ -611,8 +629,16 @@ router.post("/google", authLimiter, async (req, res) => {
       }
       await db.query(
         `INSERT INTO users (id, email, name, role, google_id, avatar_url, password_hash, tenant_id)
-         VALUES ($1, $2, $3, 'staff', $4, $5, '', $6)`,
-        [id, email, name || email.split("@")[0], googleId, picture || "", tenantId],
+         VALUES ($1, $2, $3, $4, $5, $6, '', $7)`,
+        [
+          id,
+          email,
+          name || email.split("@")[0],
+          isSignup ? "customer" : "staff",
+          googleId,
+          picture || "",
+          tenantId,
+        ],
       );
       user = await db.query("SELECT * FROM users WHERE id = $1", [id]);
     } else {
@@ -668,7 +694,12 @@ router.post("/google", authLimiter, async (req, res) => {
       token,
     });
   } catch (e) {
-    logger.error("Google OAuth error", { error: e.message });
+    logger.error("Google OAuth error", {
+      error: e.message,
+      code: e.code,
+      stack: e.stack?.slice(0, 600),
+      isSignup,
+    });
     res.status(500).json({ error: "OAuth failed" });
   }
 });
