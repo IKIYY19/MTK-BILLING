@@ -581,7 +581,13 @@ router.post("/google", authLimiter, async (req, res) => {
       .filter(Boolean);
     const emailDomain = email.split("@")[1]?.toLowerCase();
     if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
-      return res.status(403).json({ error: "Google domain is not allowed" });
+      const allowedEmails = (process.env.GOOGLE_ALLOWED_EMAILS || "")
+        .split(",")
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean);
+      if (!allowedEmails.includes(email.toLowerCase())) {
+        return res.status(403).json({ error: "Google account is not allowed" });
+      }
     }
 
     const db = getDb();
