@@ -243,12 +243,12 @@ app.use(
     contentSecurityPolicy: {
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://fonts.googleapis.com", "https://maps.googleapis.com"],
-        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-        imgSrc: ["'self'", "data:", "blob:", "https://*.unsplash.com"],
+        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'", "https://fonts.googleapis.com", "https://maps.googleapis.com", "https://accounts.google.com", "https://www.gstatic.com"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://accounts.google.com"],
+        imgSrc: ["'self'", "data:", "blob:", "https://*.unsplash.com", "https://*.googleusercontent.com", "https://www.gstatic.com"],
         fontSrc: ["'self'", "https://fonts.gstatic.com"],
-        connectSrc: ["'self'", "wss:", "ws:", "https://mikrotik-billing-raiq.onrender.com"],
-        frameSrc: ["'self'"],
+        connectSrc: ["'self'", "wss:", "ws:", "https://mikrotik-billing-raiq.onrender.com", "https://accounts.google.com", "https://www.googleapis.com"],
+        frameSrc: ["'self'", "https://accounts.google.com"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
         formAction: ["'self'"],
