@@ -124,6 +124,7 @@ services:
       MPESA_CALLBACK_URL: ${MPESA_CALLBACK_URL:-}
       MPESA_C2B_SECRET: ${MPESA_C2B_SECRET:-}
       CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-${APP_URL:-http://localhost:5080}/hotspot}
+      CAPPORT_URL: ${CAPPORT_URL:-}
     ports:
       - "${APP_PORT:-5080}:5000"
       - "${WG_PORT:-51820}:51820/udp"
