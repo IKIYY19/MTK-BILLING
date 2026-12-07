@@ -10,6 +10,7 @@ import { Toast } from "./components/Toast";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { GlobalSearch } from "./components/GlobalSearch";
 import AiAssistant from "./components/AiAssistant";
+import { TenantBillingBanner } from "./components/TenantBillingBanner";
 import { getToken } from "./lib/auth";
 
 // Page Loader Spinner Component
@@ -34,6 +35,7 @@ const IntegrationsSettings = lazy(() => import("./pages/IntegrationsSettings"));
 const RoutersPage = lazy(() => import("./pages/RoutersPage"));
 const RouterLink = lazy(() => import("./pages/RouterLink"));
 const TenantSettingsPage = lazy(() => import("./pages/TenantSettingsPage"));
+const TenantBillingPage = lazy(() => import("./pages/TenantBillingPage").then(m => ({ default: m.TenantBillingPage })));
 const WebhooksPage = lazy(() => import("./pages/WebhooksPage"));
 const IPAMPage = lazy(() => import("./pages/IPAMPage"));
 
@@ -240,6 +242,7 @@ function App() {
                       </span>
                       <div className="w-11" aria-hidden="true" />
                     </div>
+                    <TenantBillingBanner />
                     <Suspense fallback={<PageLoader />}>
                       <div className="app-main flex-1 overflow-y-auto">
                       <Routes>
@@ -387,6 +390,7 @@ function App() {
                         <Route path="/routers" element={<RoutersPage />} />
                         <Route path="/router-link" element={<RouterLink />} />
                         <Route path="/tenant-branding" element={<TenantSettingsPage />} />
+                        <Route path="/tenant-billing" element={<TenantBillingPage />} />
                         <Route path="/audit-logs" element={<AuditLogs />} />
                         <Route path="/webhooks" element={<WebhooksPage />} />
 

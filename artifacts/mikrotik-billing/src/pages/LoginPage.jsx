@@ -301,13 +301,13 @@ export default function LoginPage() {
                 </button>
               </form>
               <div className="pt-2 text-center text-sm text-zinc-500">
-                New customer?{" "}
+                Need to bill your own customers?{" "}
                 <Link
                   to="/signup"
                   className="font-semibold transition-colors hover:underline"
                   style={{ color: primary }}
                 >
-                  Create an account
+                  Register your ISP
                 </Link>
               </div>
             </div>

@@ -5,6 +5,7 @@ const { runIntegrationsMigration } = require("./integrationsMigration");
 const provisioningMigrations = require("./provisionMigrations");
 const unifiedMigrations = require("./unifiedMigrations");
 const tenantMigrations = require("./tenantMigrations");
+const { runTenantBillingMigrations } = require("./tenantBillingMigrations");
 const provisioningQueueMigrations = require("./provisioningQueueMigrations");
 const { runRlsMigrations } = require("./rlsMigrations");
 const { runSchemaFixesMigrations } = require("./schemaFixesMigrations");
@@ -457,6 +458,9 @@ async function runMigrations() {
       }
     }
     console.log("Tenant migrations completed");
+
+    // Tenant platform billing (trial + monthly M-Pesa subscription)
+    await runTenantBillingMigrations(db);
 
     // Run provisioning migrations (routers table)
     for (const migration of provisioningMigrations) {

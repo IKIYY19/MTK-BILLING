@@ -163,6 +163,7 @@ const navGroups = [
 ];
 
 const adminNavItems = [
+  { to: "/tenant-billing", icon: CreditCard, label: "Plan & Billing" },
   { to: "/settings", icon: SettingsIcon, label: "Settings" },
   { to: "/tenant-branding", icon: Palette, label: "Tenant Branding" },
   { to: "/users", icon: Users, label: "User Management" },

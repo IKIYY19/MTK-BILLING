@@ -469,6 +469,8 @@ const startServer = async () => {
     // run under the resolved tenant's RLS scope.
     const { tenantContext } = require("./middleware/tenantContext");
     app.use("/api", tenantContext);
+    const { tenantBillingGuard } = require("./middleware/tenantBillingGuard");
+    app.use("/api", tenantBillingGuard);
 
     // Public routes (no auth required)
     app.use("/api/auth", authLimiter, require("./routes/auth"));
@@ -837,6 +839,9 @@ const startServer = async () => {
 
     // Tenant management routes
     app.use("/api/tenants", authenticate, require("./routes/tenants"));
+
+    // Tenant platform subscription (trial, monthly fee, M-Pesa payments)
+    app.use("/api/tenant-billing", require("./routes/tenantBilling"));
 
     // Captive Portal routes
     app.use(

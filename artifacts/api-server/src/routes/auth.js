@@ -617,29 +617,58 @@ router.post("/google", authLimiter, async (req, res) => {
     }
 
     if (user.rows.length === 0) {
-      // Create new user. Resolve the tenant the same way other auth paths do —
-      // a missing tenant_id produces a token that cannot access tenant data.
+      // Google signup creates a whole new tenant (ISP owner) with a trial.
+      // Google login only links an already-existing, allowlisted account.
       const id = uuidv4();
+      const { withSystemTenant } = require("../db/tenantScope");
+      const tenantBilling = require("./../services/tenantBillingService");
       let tenantId = req.tenantId || null;
-      if (!tenantId) {
+      if (isSignup) {
+        tenantId = await withSystemTenant(async () => {
+          const base =
+            String(name || email.split("@")[0])
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-")
+              .replace(/^-|-$/g, "")
+              .slice(0, 40) || "isp";
+          const tenantUuid = uuidv4();
+          await db.query(
+            `INSERT INTO tenants (id, name, slug, company_name, email, is_active)
+             VALUES ($1,$2,$3,$4,$5,true)`,
+            [
+              tenantUuid,
+              `${name || email.split("@")[0]}'s ISP`,
+              `${base}-${uuidv4().slice(0, 6)}`,
+              name || email.split("@")[0],
+              email,
+            ],
+          );
+          return tenantUuid;
+        });
+      } else if (!tenantId) {
         const tenantResult = await db.query(
           "SELECT id FROM tenants ORDER BY created_at ASC LIMIT 1",
         );
         tenantId = tenantResult.rows[0]?.id || null;
       }
-      await db.query(
-        `INSERT INTO users (id, email, name, role, google_id, avatar_url, password_hash, tenant_id)
-         VALUES ($1, $2, $3, $4, $5, $6, '', $7)`,
-        [
-          id,
-          email,
-          name || email.split("@")[0],
-          isSignup ? "customer" : "staff",
-          googleId,
-          picture || "",
-          tenantId,
-        ],
-      );
+      await withSystemTenant(async () => {
+        await db.query(
+          `INSERT INTO users (id, email, name, role, google_id, avatar_url, password_hash, tenant_id)
+           VALUES ($1, $2, $3, $4, $5, $6, '', $7)`,
+          [
+            id,
+            email,
+            name || email.split("@")[0],
+            isSignup ? "admin" : "staff",
+            googleId,
+            picture || "",
+            tenantId,
+          ],
+        );
+        if (isSignup && tenantId) {
+          await tenantBilling.ensureSubscription(tenantId);
+        }
+      });
       user = await db.query("SELECT * FROM users WHERE id = $1", [id]);
     } else {
       // Update google_id and avatar_url for existing user if not set
@@ -689,6 +718,7 @@ router.post("/google", authLimiter, async (req, res) => {
         email: user.rows[0].email,
         name: user.rows[0].name,
         role: user.rows[0].role,
+        tenant_id: user.rows[0].tenant_id,
         picture: user.rows[0].avatar_url,
       },
       token,

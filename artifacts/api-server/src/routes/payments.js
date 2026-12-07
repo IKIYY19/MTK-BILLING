@@ -754,6 +754,13 @@ async function handleMpesaCallback(req, res) {
         verification = { ...verification, success: false, resultCode: null, description: queryError.message };
       }
     }
+    // Platform subscription payments (tenants paying their monthly fee) use
+    // the same Daraja callback. They are identified by checkout request ID.
+    const tenantBilling = require("../services/tenantBillingService");
+    if (await tenantBilling.handleCallback(checkoutRequestId, verification)) {
+      return res.json({ ResultCode: 0, ResultDesc: "Success" });
+    }
+
     const finalResult = verification.success
       ? Boolean(verification.mpesaReceipt)
       : verification.resultCode !== null;

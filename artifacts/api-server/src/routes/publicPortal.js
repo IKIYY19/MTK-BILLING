@@ -211,6 +211,22 @@ router.post("/register", publicRegistrationLimiter, async (req, res) => {
 
     const billing = require("../services/billingData");
     const tenantId = req.tenantId || DEFAULT_TENANT_ID;
+    if (tenantId !== DEFAULT_TENANT_ID) {
+      const platform = require("../services/tenantBillingService");
+      const status = await platform.getStatus(tenantId);
+      if (status.is_read_only) {
+        return res.status(403).json({
+          error: "This ISP's platform account is suspended. Ask the owner to renew.",
+          code: "TENANT_READ_ONLY",
+        });
+      }
+      if (status.needs_upgrade) {
+        return res.status(402).json({
+          error: `${status.upgrade_reason}. Upgrade to Pro to add more clients.`,
+          code: "TENANT_UPGRADE_REQUIRED",
+        });
+      }
+    }
     const plan = await billing.getPlanById(plan_id);
     if (!plan || (plan.tenant_id && plan.tenant_id !== tenantId)) {
       return res.status(404).json({ error: "Plan not found" });
@@ -382,5 +398,104 @@ router.post("/confirm-payment", publicPaymentConfirmLimiter, async (req, res) =>
     res.status(500).json({ error: e.message });
   }
 });
+
+// ─── TENANT SIGNUP (ISP owners, not hotspot customers) ───
+// Creates a new tenant, its first admin, and a 5-day platform trial.
+router.post(
+  "/tenant-register",
+  publicRegistrationLimiter,
+  async (req, res) => {
+    try {
+      const { company, name, email, phone, password } = req.body || {};
+      if (!company || !name || !email || !password) {
+        return res.status(400).json({
+          error: "Company, your name, email and password are required",
+        });
+      }
+      if (!/^\S+@\S+\.\S+$/.test(String(email))) {
+        return res.status(400).json({ error: "Invalid email address" });
+      }
+      if (String(password).length < 12) {
+        return res
+          .status(400)
+          .json({ error: "Password must be at least 12 characters" });
+      }
+
+      const bcrypt = require("bcryptjs");
+      const jwt = require("jsonwebtoken");
+      const { JWT_SECRET } = require("../middleware/auth");
+      const { withSystemTenant } = require("../db/tenantScope");
+      const tenantBilling = require("../services/tenantBillingService");
+      const { v4: uuidv4 } = require("uuid");
+
+      const cleanEmail = String(email).trim().toLowerCase();
+      const slugBase = String(company)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 40) || "isp";
+      const slug = `${slugBase}-${uuidv4().slice(0, 6)}`;
+
+      const result = await withSystemTenant(async () => {
+        const db = getDb();
+        const existing = await db.query(
+          "SELECT id FROM users WHERE email = $1",
+          [cleanEmail],
+        );
+        if (existing.rows.length > 0) {
+          return { conflict: true };
+        }
+        const tenantId = uuidv4();
+        const userId = uuidv4();
+        const hash = await bcrypt.hash(password, 12);
+        await db.query(
+          `INSERT INTO tenants (id, name, slug, company_name, email, phone, max_customers, max_routers)
+           VALUES ($1,$2,$3,$4,$5,$6,0,0)`,
+          [
+            tenantId,
+            String(company).trim().slice(0, 255),
+            slug,
+            String(company).trim().slice(0, 255),
+            cleanEmail,
+            String(phone || "").trim().slice(0, 50),
+          ],
+        );
+        await db.query(
+          `INSERT INTO users (id, email, password_hash, name, role, tenant_id, created_at)
+           VALUES ($1,$2,$3,$4,'admin',$5,NOW())`,
+          [userId, cleanEmail, hash, String(name).trim().slice(0, 255), tenantId],
+        );
+        await tenantBilling.ensureSubscription(tenantId);
+
+        const token = jwt.sign(
+          { id: userId, email: cleanEmail, role: "admin", tenant_id: tenantId },
+          JWT_SECRET,
+          { expiresIn: process.env.JWT_EXPIRES || "7d" },
+        );
+        return {
+          token,
+          user: {
+            id: userId,
+            email: cleanEmail,
+            name: String(name).trim(),
+            role: "admin",
+            tenant_id: tenantId,
+          },
+          trial_days: tenantBilling.config().trialDays,
+        };
+      });
+
+      if (result.conflict) {
+        return res
+          .status(409)
+          .json({ error: "An account with this email already exists" });
+      }
+      res.status(201).json(result);
+    } catch (e) {
+      console.error("Tenant registration error:", e.message);
+      res.status(500).json({ error: "Could not create your billing account" });
+    }
+  },
+);
 
 module.exports = router;

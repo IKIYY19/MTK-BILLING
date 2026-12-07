@@ -50,6 +50,8 @@ const tenantTables = [
   "dns_adblock_source_history",
   "grace_period_config",
   "network_topologies",
+  "tenant_subscriptions",
+  "tenant_platform_payments",
 ];
 
 // Tables whose pre-existing NULL tenant rows belong to the default tenant.
