@@ -29,7 +29,19 @@ export function SignupPage() {
   });
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [pendingEmail, setPendingEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [verifying, setVerifying] = useState(false);
+  const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const verifyEmail = new URLSearchParams(window.location.search).get("verify");
+    if (verifyEmail) {
+      setPendingEmail(verifyEmail);
+      setMessage(`Enter the 6-digit code sent to ${verifyEmail}.`);
+    }
+  }, []);
 
   useEffect(() => {
     const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID;
@@ -97,6 +109,35 @@ export function SignupPage() {
     }
   };
 
+  const handleVerify = async (e) => {
+    e.preventDefault();
+    setError("");
+    setVerifying(true);
+    try {
+      const { data } = await axios.post(`${API}/public/verify-email`, {
+        email: pendingEmail,
+        code: otp,
+      });
+      finish(data);
+    } catch (err) {
+      setError(err.response?.data?.error || "Verification failed");
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const handleResend = async () => {
+    setError("");
+    try {
+      const { data } = await axios.post(`${API}/public/resend-otp`, {
+        email: pendingEmail,
+      });
+      setMessage(data.message);
+    } catch (err) {
+      setError(err.response?.data?.error || "Could not resend the code");
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -117,7 +158,12 @@ export function SignupPage() {
         phone: form.phone,
         password: form.password,
       });
-      finish(data);
+      if (data.requires_verification) {
+        setPendingEmail(data.email);
+        setMessage(data.message);
+      } else {
+        finish(data);
+      }
     } catch (err) {
       setError(
         err.response?.data?.error ||
@@ -171,6 +217,48 @@ export function SignupPage() {
             </div>
           )}
 
+          {pendingEmail && (
+            <form onSubmit={handleVerify} className="space-y-4">
+              <div className="rounded-xl bg-blue-500/10 border border-blue-500/30 p-4 text-sm text-blue-300">
+                {message}
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-2">
+                  Verification code
+                </label>
+                <input
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  inputMode="numeric"
+                  autoFocus
+                  placeholder="000000"
+                  className="w-full px-4 py-3.5 bg-zinc-800/50 border border-zinc-700/50 rounded-xl text-white tracking-[0.4em] text-center text-xl placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={verifying}
+                className="w-full flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white font-semibold py-3 px-4 rounded-xl text-sm"
+              >
+                {verifying ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  "Verify & start trial"
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleResend}
+                className="w-full text-center text-sm text-zinc-400 hover:text-blue-400"
+              >
+                Resend code
+              </button>
+            </form>
+          )}
+
+          {!pendingEmail && (
+          <>
           <button
             type="button"
             onClick={handleGoogleSignup}
@@ -230,6 +318,8 @@ export function SignupPage() {
               )}
             </button>
           </form>
+          </>
+          )}
 
           <div className="pt-2 text-center text-sm text-zinc-500">
             Already have an account?{" "}

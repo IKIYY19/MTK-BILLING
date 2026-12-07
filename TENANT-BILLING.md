@@ -36,6 +36,19 @@ The public tenant signup endpoint is `POST /api/public/tenant-register`; Google
 signup (`POST /api/auth/google` with `signup: true`) creates a tenant, its first
 admin and the trial as well.
 
+### Email verification
+
+Email/password signup does **not** issue a session immediately. It creates the
+tenant as unverified and sends a 6-digit code (valid 10 minutes, 5 attempts)
+to `POST /api/public/verify-email`; only that endpoint returns a token. Login
+rejects unverified accounts and sends the user back to `/signup?verify=...`.
+`POST /api/public/resend-otp` issues a new code. Google signup skips OTP because
+Google has already verified the email address.
+
+This requires SMTP to be configured (`EMAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURE`). Existing accounts default to
+verified so nobody is locked out.
+
 ## Configuration (environment variables)
 
 | Variable | Default |

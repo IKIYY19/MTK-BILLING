@@ -226,6 +226,13 @@ router.post("/login", authLimiter, async (req, res) => {
             return loginFailure(req, res, attemptKey, 401, "Invalid 2FA code");
           }
         }
+        if (user.rows[0].email_verified === false) {
+          return res.status(403).json({
+            error: "Verify your email before signing in",
+            requires_verification: true,
+            email: user.rows[0].email,
+          });
+        }
         const token = jwt.sign(
           { id: user.rows[0].id, email: user.rows[0].email, role: user.rows[0].role, tenant_id: user.rows[0].tenant_id },
           JWT_SECRET, { expiresIn: JWT_EXPIRES },
@@ -242,6 +249,14 @@ router.post("/login", authLimiter, async (req, res) => {
         ip: req.ip,
       });
       return loginFailure(req, res, attemptKey, 401, "Invalid credentials");
+    }
+
+    if (user.rows[0].email_verified === false) {
+      return res.status(403).json({
+        error: "Verify your email before signing in",
+        requires_verification: true,
+        email: user.rows[0].email,
+      });
     }
 
     // Check 2FA

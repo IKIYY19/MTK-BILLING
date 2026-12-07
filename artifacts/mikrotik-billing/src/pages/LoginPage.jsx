@@ -114,6 +114,13 @@ export default function LoginPage() {
       toast.success("Login successful!");
       setTimeout(() => navigate("/"), 200);
     } catch (error) {
+      if (error.response?.data?.requires_verification) {
+        toast.error("Verify your email first", error.response.data.error);
+        navigate(
+          `/signup?verify=${encodeURIComponent(error.response.data.email || email)}`,
+        );
+        return;
+      }
       const isNetworkError =
         !error.response &&
         error.message &&

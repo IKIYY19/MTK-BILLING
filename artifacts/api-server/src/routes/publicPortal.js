@@ -422,11 +422,16 @@ router.post(
       }
 
       const bcrypt = require("bcryptjs");
-      const jwt = require("jsonwebtoken");
-      const { JWT_SECRET } = require("../middleware/auth");
       const { withSystemTenant } = require("../db/tenantScope");
       const tenantBilling = require("../services/tenantBillingService");
+      const emailOtp = require("../services/emailOtpService");
       const { v4: uuidv4 } = require("uuid");
+      if (!emailOtp.emailConfigured()) {
+        return res.status(503).json({
+          error:
+            "Email verification is not configured on this server. Contact the administrator.",
+        });
+      }
 
       const cleanEmail = String(email).trim().toLowerCase();
       const slugBase = String(company)
@@ -461,28 +466,12 @@ router.post(
           ],
         );
         await db.query(
-          `INSERT INTO users (id, email, password_hash, name, role, tenant_id, created_at)
-           VALUES ($1,$2,$3,$4,'admin',$5,NOW())`,
+          `INSERT INTO users (id, email, password_hash, name, role, tenant_id, email_verified, created_at)
+           VALUES ($1,$2,$3,$4,'admin',$5,false,NOW())`,
           [userId, cleanEmail, hash, String(name).trim().slice(0, 255), tenantId],
         );
         await tenantBilling.ensureSubscription(tenantId);
-
-        const token = jwt.sign(
-          { id: userId, email: cleanEmail, role: "admin", tenant_id: tenantId },
-          JWT_SECRET,
-          { expiresIn: process.env.JWT_EXPIRES || "7d" },
-        );
-        return {
-          token,
-          user: {
-            id: userId,
-            email: cleanEmail,
-            name: String(name).trim(),
-            role: "admin",
-            tenant_id: tenantId,
-          },
-          trial_days: tenantBilling.config().trialDays,
-        };
+        return { tenant_id: tenantId };
       });
 
       if (result.conflict) {
@@ -490,12 +479,103 @@ router.post(
           .status(409)
           .json({ error: "An account with this email already exists" });
       }
-      res.status(201).json(result);
+      await emailOtp.issueOtp(cleanEmail, name);
+      res.status(201).json({
+        requires_verification: true,
+        email: cleanEmail,
+        message: `We sent a 6-digit verification code to ${cleanEmail}. It expires in 10 minutes.`,
+        expires_in_minutes: emailOtp.OTP_MINUTES,
+      });
     } catch (e) {
       console.error("Tenant registration error:", e.message);
       res.status(500).json({ error: "Could not create your billing account" });
     }
   },
 );
+
+// ─── VERIFY EMAIL OTP ───
+// Called after /tenant-register. Only then is a session token issued.
+router.post("/verify-email", publicRegistrationLimiter, async (req, res) => {
+  try {
+    const { email, code } = req.body || {};
+    if (!email || !code) {
+      return res.status(400).json({ error: "Email and code are required" });
+    }
+    const check = await require("../services/emailOtpService").verifyOtp(
+      email,
+      code,
+    );
+    if (!check.valid) {
+      return res.status(400).json({ error: check.reason });
+    }
+
+    const jwt = require("jsonwebtoken");
+    const { JWT_SECRET } = require("../middleware/auth");
+    const { withSystemTenant } = require("../db/tenantScope");
+    const tenantBilling = require("../services/tenantBillingService");
+    const cleanEmail = String(email).trim().toLowerCase();
+
+    const result = await withSystemTenant(async () => {
+      const userResult = await getDb().query(
+        "SELECT id, email, name, role, tenant_id, email_verified FROM users WHERE email = $1",
+        [cleanEmail],
+      );
+      const user = userResult.rows[0];
+      if (!user) {
+        return { missing: true };
+      }
+      const token = jwt.sign(
+        {
+          id: user.id,
+          email: user.email,
+          role: user.role,
+          tenant_id: user.tenant_id,
+        },
+        JWT_SECRET,
+        { expiresIn: process.env.JWT_EXPIRES || "7d" },
+      );
+      return {
+        token,
+        user: {
+          id: user.id,
+          email: user.email,
+          name: user.name,
+          role: user.role,
+          tenant_id: user.tenant_id,
+        },
+        trial_days: tenantBilling.config().trialDays,
+      };
+    });
+
+    if (result.missing) {
+      return res.status(404).json({ error: "Account not found" });
+    }
+    res.json(result);
+  } catch (e) {
+    console.error("Email verification error:", e.message);
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+// ─── RESEND OTP ───
+router.post("/resend-otp", publicRegistrationLimiter, async (req, res) => {
+  try {
+    const { email } = req.body || {};
+    if (!email) {
+      return res.status(400).json({ error: "Email is required" });
+    }
+    const emailOtp = require("../services/emailOtpService");
+    const state = await emailOtp.userExistsUnverified(email);
+    if (!state.exists || !state.unverified) {
+      return res
+        .status(400)
+        .json({ error: "Account not found or already verified" });
+    }
+    await emailOtp.issueOtp(email);
+    res.json({ success: true, message: "A new code has been sent" });
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
 
 module.exports = router;

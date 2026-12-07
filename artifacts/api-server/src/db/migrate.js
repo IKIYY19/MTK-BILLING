@@ -6,6 +6,7 @@ const provisioningMigrations = require("./provisionMigrations");
 const unifiedMigrations = require("./unifiedMigrations");
 const tenantMigrations = require("./tenantMigrations");
 const { runTenantBillingMigrations } = require("./tenantBillingMigrations");
+const { runEmailOtpMigrations } = require("./emailOtpMigrations");
 const provisioningQueueMigrations = require("./provisioningQueueMigrations");
 const { runRlsMigrations } = require("./rlsMigrations");
 const { runSchemaFixesMigrations } = require("./schemaFixesMigrations");
@@ -461,6 +462,9 @@ async function runMigrations() {
 
     // Tenant platform billing (trial + monthly M-Pesa subscription)
     await runTenantBillingMigrations(db);
+
+    // Email OTP verification for new tenant signups
+    await runEmailOtpMigrations(db);
 
     // Run provisioning migrations (routers table)
     for (const migration of provisioningMigrations) {
