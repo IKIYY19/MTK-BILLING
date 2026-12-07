@@ -365,7 +365,7 @@ router.post("/change-password", authenticate, authLimiter, async (req, res) => {
       [hash, user.id],
     );
     logger.info("Password changed", { userId: user.id, ip: req.ip });
-    audit.userUpdated?.(user, req.user, req);
+    audit.userUpdated?.(user, { password_hash: user.password_hash }, { password_hash: hash }, req);
     res.json({ success: true });
   } catch (e) {
     logger.error("Change password error", { error: e.message, userId: req.user?.id });

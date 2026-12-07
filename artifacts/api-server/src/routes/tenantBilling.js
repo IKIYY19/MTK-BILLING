@@ -45,7 +45,17 @@ router.post("/checkout", async (req, res) => {
     }
     const { plan, phone } = req.body || {};
     const result = await tenantBilling.startPayment({ tenantId, plan, phone });
-    audit.userUpdated?.(req.user, req.user, req);
+    audit.custom({
+      action: "TENANT_PAYMENT_INITIATED",
+      entityType: "tenant_subscription",
+      entityId: tenantId,
+      userId: req.user?.id,
+      userName: req.user?.name,
+      userRole: req.user?.role,
+      ipAddress: req.ip,
+      userAgent: req.headers["user-agent"],
+      details: { plan, amount: result.amount, reference: result.reference },
+    });
     res.json(result);
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
