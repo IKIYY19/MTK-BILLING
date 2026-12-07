@@ -483,6 +483,10 @@ const startServer = async () => {
     );
     app.use("/api/public", require("./routes/publicPortal"));
     app.use("/api/captive-hotspot", require("./routes/captiveHotspot"));
+
+    // Exact M-Pesa API paths for external integrations / Safaricom callbacks.
+    // Mounted before static/SPA handling so they are never served as pages.
+    app.use("/payments", require("./routes/mpesaExternalApi"));
     // RFC 8910 Captive Portal API advertised through DHCP option 114. Keep it
     // outside /api so captive-portal clients are never rate limited.
     app.use("/capport", require("./routes/capport"));

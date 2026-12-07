@@ -85,7 +85,9 @@ async function getMpesaService() {
       consumerSecret: integrationConfig.consumer_secret,
       shortcode: integrationConfig.shortcode,
       passkey: integrationConfig.passkey,
-      callbackUrl: integrationConfig.callback_url,
+      // The deployed callback URL is authoritative so it can be changed with
+      // an environment variable without unlocking the credentials store.
+      callbackUrl: process.env.MPESA_CALLBACK_URL || integrationConfig.callback_url,
       environment: integrationConfig.environment,
     });
   }
@@ -957,8 +959,8 @@ router.post('/mpesa/c2b/register', adminOnly, async (req, res) => {
     const secretQuery = c2bSecret ? `?key=${encodeURIComponent(c2bSecret)}` : '';
 
     const mpesaService = await getMpesaService();
-    const validationUrl   = `${serverUrl}/api/payments/mpesa/c2b/validate${secretQuery}`;
-    const confirmationUrl = `${serverUrl}/api/payments/mpesa/c2b/confirm${secretQuery}`;
+    const validationUrl   = `${serverUrl}/payments/c2b/validation${secretQuery}`;
+    const confirmationUrl = `${serverUrl}/payments/c2b/confirmation${secretQuery}`;
 
     const result = await mpesaService.registerC2BUrls(validationUrl, confirmationUrl);
 
