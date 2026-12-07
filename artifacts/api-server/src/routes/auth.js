@@ -609,7 +609,9 @@ router.post("/google", authLimiter, async (req, res) => {
         error: "This email is linked to a different Google account",
       });
     }
-    if (!isSignup && !isAllowed && !linkedUser) {
+    // A verified Google token proves ownership of this email, so an existing
+    // account may safely link it. New accounts still require the allowlist.
+    if (!isSignup && !isAllowed && !linkedUser && user.rows.length === 0) {
       logger.warn("Google sign-in rejected", {
         email, reason: "account not allowlisted", isSignup,
       });
@@ -618,7 +620,7 @@ router.post("/google", authLimiter, async (req, res) => {
 
     if (user.rows.length === 0) {
       // Google signup creates a whole new tenant (ISP owner) with a trial.
-      // Google login only links an already-existing, allowlisted account.
+      // Google login only creates users from an allowlisted email/domain.
       const id = uuidv4();
       const { withSystemTenant } = require("../db/tenantScope");
       const tenantBilling = require("./../services/tenantBillingService");
