@@ -464,7 +464,7 @@ router.get('/hotspot/config', async (req, res) => {
       return res.status(400).json({ error: 'connection_id is required' });
     }
     const device = await getMikrotikConnection(connection_id);
-    const [servers, profiles, userProfiles, dhcpOptions, natRules, addressLists] =
+    const [servers, profiles, userProfiles, dhcpOptions, natRules, addressLists, files] =
       await Promise.all([
         getFromMikrotik(device, '/ip/hotspot', '.id,name,interface,profile,disabled,invalid'),
         getFromMikrotik(device, '/ip/hotspot/profile', '.id,name,hotspot-address,dns-name,html-directory,login-by'),
@@ -472,10 +472,27 @@ router.get('/hotspot/config', async (req, res) => {
         getFromMikrotik(device, '/ip/dhcp-server/option', '.id,name,code,value'),
         getFromMikrotik(device, '/ip/firewall/nat', '.id,chain,action,protocol,dst-port,to-ports,comment'),
         getFromMikrotik(device, '/ip/firewall/address-list', '.id,address,list,comment'),
+        getFromMikrotik(device, '/file', 'name'),
       ]);
     const counts = {};
     for (const entry of Array.isArray(addressLists) ? addressLists : []) {
       counts[entry.list] = (counts[entry.list] || 0) + 1;
+    }
+    const loginFile = (files || []).find((f) =>
+      /billing-hotspot.*login\.html|hotspot.*login\.html/i.test(String(f.name)),
+    );
+    let loginHtml = null;
+    if (loginFile) {
+      try {
+        const rows = await routerConnectionManager.executeCommand(
+          device,
+          '/file/print',
+          { numbers: loginFile['.id'] || loginFile.id, '.proplist': 'name,contents' },
+        );
+        loginHtml = rows?.[0]?.contents || null;
+      } catch (e) {
+        loginHtml = `Could not read: ${e.message}`;
+      }
     }
     res.json({
       servers,
@@ -483,6 +500,9 @@ router.get('/hotspot/config', async (req, res) => {
       userProfiles,
       dhcpOptions: (dhcpOptions || []).filter((o) => String(o.code) === '114' || /captive|portal|114/i.test(String(o.name))),
       portalNatRules: (natRules || []).filter((r) => /billing|portal|hotspot|dns|redirect/i.test(String(r.comment))),
+      portalHosts: (addressLists || []).filter((e) => e.list === 'billing-portal-hosts'),
+      loginFileName: loginFile?.name || null,
+      loginHtml,
       addressListCounts: counts,
     });
   } catch (e) {
