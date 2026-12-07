@@ -456,6 +456,40 @@ router.post('/hotspot/mac-bindings/:id/toggle', async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// Read-only hotspot configuration snapshot for troubleshooting sign-in prompts.
+router.get('/hotspot/config', async (req, res) => {
+  try {
+    const { connection_id } = req.query;
+    if (!connection_id) {
+      return res.status(400).json({ error: 'connection_id is required' });
+    }
+    const device = await getMikrotikConnection(connection_id);
+    const [servers, profiles, userProfiles, dhcpOptions, natRules, addressLists] =
+      await Promise.all([
+        getFromMikrotik(device, '/ip/hotspot', '.id,name,interface,profile,disabled,invalid'),
+        getFromMikrotik(device, '/ip/hotspot/profile', '.id,name,hotspot-address,dns-name,html-directory,login-by'),
+        getFromMikrotik(device, '/ip/hotspot/user/profile', '.id,name,rate-limit'),
+        getFromMikrotik(device, '/ip/dhcp-server/option', '.id,name,code,value'),
+        getFromMikrotik(device, '/ip/firewall/nat', '.id,chain,action,protocol,dst-port,to-ports,comment'),
+        getFromMikrotik(device, '/ip/firewall/address-list', '.id,address,list,comment'),
+      ]);
+    const counts = {};
+    for (const entry of Array.isArray(addressLists) ? addressLists : []) {
+      counts[entry.list] = (counts[entry.list] || 0) + 1;
+    }
+    res.json({
+      servers,
+      profiles,
+      userProfiles,
+      dhcpOptions: (dhcpOptions || []).filter((o) => String(o.code) === '114' || /captive|portal|114/i.test(String(o.name))),
+      portalNatRules: (natRules || []).filter((r) => /billing|portal|hotspot|dns|redirect/i.test(String(r.comment))),
+      addressListCounts: counts,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Get Hotspot profiles
 router.get('/hotspot/profiles', async (req, res) => {
   try {
