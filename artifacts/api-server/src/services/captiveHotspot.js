@@ -1461,7 +1461,30 @@ const CAPPORT_OPTION_SET = "GIRAFFE-BILLING-CAPPORT";
 
 function capportApiUrl() {
   const configured = String(process.env.CAPPORT_URL || "").trim();
-  return configured || "http://192.168.100.8:5000/capport";
+  if (configured) {
+    return configured;
+  }
+  // Derive from the configured public portal/domain instead of a hardcoded IP,
+  // which goes stale whenever the app moves host or domain.
+  const portal = String(process.env.CAPPORT_PORTAL_URL || "").trim();
+  if (portal) {
+    try {
+      const url = new URL(portal);
+      url.pathname = "/capport";
+      url.search = "";
+      url.hash = "";
+      return url.toString().replace(/\/$/, "");
+    } catch {
+      // fall through
+    }
+  }
+  const appUrl = String(
+    process.env.APP_URL || process.env.PUBLIC_APP_URL || "",
+  ).trim();
+  if (appUrl) {
+    return `${appUrl.replace(/\/$/, "")}/capport`;
+  }
+  return "http://192.168.100.19:5080/capport";
 }
 
 async function ensureCaptivePortalApi(routerId) {
