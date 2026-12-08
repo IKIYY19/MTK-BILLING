@@ -337,7 +337,7 @@ async function recordProviderFailure(checkoutRequestId, code, message, providerR
     `UPDATE captive_hotspot_sessions
      SET status = 'failed', error_code = $2, error_message = $3,
          provider_response = $4::jsonb, updated_at = CURRENT_TIMESTAMP
-     WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating')
+     WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating', 'failed')
      RETURNING id, tenant_id`,
     [
       checkoutRequestId,
@@ -365,7 +365,7 @@ async function markPaymentConfirmed(checkoutRequestId, verification) {
        SET status = 'payment_review', error_code = 'amount_mismatch',
            error_message = 'The provider-confirmed amount does not match the selected package.',
            provider_response = $2::jsonb, updated_at = CURRENT_TIMESTAMP
-       WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating')
+       WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating', 'failed')
        RETURNING id, tenant_id`,
       [checkoutRequestId, JSON.stringify(verification)],
     );
@@ -385,7 +385,7 @@ async function markPaymentConfirmed(checkoutRequestId, verification) {
      SET status = 'payment_confirmed', mpesa_receipt = $2, paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP),
          provider_response = $3::jsonb, error_code = NULL, error_message = NULL,
          updated_at = CURRENT_TIMESTAMP
-     WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating')
+     WHERE checkout_request_id = $1 AND status IN ('pending', 'initiating', 'failed')
      RETURNING *`,
     [checkoutRequestId, verification.mpesaReceipt, JSON.stringify(verification)],
   );
@@ -1910,7 +1910,7 @@ async function redeemMpesaCode({ routerId, macAddress, code, phone = "" }) {
       `UPDATE captive_hotspot_sessions
        SET status = 'payment_confirmed', paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP),
            error_code = NULL, error_message = NULL, updated_at = CURRENT_TIMESTAMP
-       WHERE id = $1 AND status IN ('pending', 'initiating') RETURNING *`,
+       WHERE id = $1 AND status IN ('pending', 'initiating', 'failed') RETURNING *`,
       [session.id],
     );
     if (confirmed.rows[0]) {
