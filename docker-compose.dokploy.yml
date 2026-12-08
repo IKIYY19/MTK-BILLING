@@ -66,6 +66,31 @@ services:
       - app
     restart: unless-stopped
 
+  # Optional: Tailscale sidecar for managing routers behind CGNAT/NAT.
+  # Shares the app's network namespace so the billing API can reach router
+  # LAN addresses advertised by a remote-site device.
+  tailscale:
+    image: tailscale/tailscale:stable
+    profiles: ["tailscale"]
+    network_mode: "service:app"
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-mtk-billing}
+      TS_ROUTES: ${TS_ROUTES:-}
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      TS_STATE_DIR: /var/lib/tailscale
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+    depends_on:
+      - app
+    restart: unless-stopped
+
   app:
     build:
       context: .
@@ -154,3 +179,4 @@ services:
 volumes:
   pgdata:
   wg-config:
+  tailscale-state:
