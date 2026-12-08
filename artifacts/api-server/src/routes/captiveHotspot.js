@@ -148,10 +148,16 @@ router.post("/sessions", async (req, res) => {
         // Fall through to validation below for a clear client error.
       }
     }
-    const { gateway, loginUrl } = captiveHotspot.validateRedirect(
-      gatewayIp,
-      linkLoginOnly,
-    );
+    let redirect;
+    try {
+      redirect = captiveHotspot.validateRedirect(gatewayIp, linkLoginOnly);
+    } catch {
+      // RouterOS versions substitute these variables inconsistently. Fall back
+      // to the router's authoritative hotspot gateway/login URL.
+      const resolved = await captiveHotspot.resolveHotspotGateway(routerId);
+      redirect = captiveHotspot.validateRedirect(resolved.gateway, resolved.loginUrl);
+    }
+    const { gateway, loginUrl } = redirect;
     const originalUrl = captiveHotspot.safeOriginalUrl(req.body.original_url);
     const submittedPhone = String(req.body.phone || "").replace(/\D/g, "");
     const phone = submittedPhone.startsWith("0")
