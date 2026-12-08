@@ -5,7 +5,11 @@ const jwt = require("jsonwebtoken");
 const { v4: uuidv4 } = require("uuid");
 const { authenticator } = require("otplib");
 const QRCode = require("qrcode");
-const { JWT_SECRET, authenticate } = require("../middleware/auth");
+const {
+  JWT_SECRET,
+  authenticate,
+  clearSessionActivity,
+} = require("../middleware/auth");
 const JWT_EXPIRES = process.env.JWT_EXPIRES || "7d";
 const logger = require("../utils/logger");
 const { authLimiter } = require("../middleware/rateLimiter");
@@ -385,6 +389,7 @@ router.post("/logout", async (req, res) => {
         const decoded = jwt.verify(authHeader.split(" ")[1], JWT_SECRET);
         loggedOutUser = decoded;
 
+        clearSessionActivity(decoded.id);
         // Set user as offline
         await db.query("UPDATE users SET is_online = false WHERE id = $1", [
           decoded.id,

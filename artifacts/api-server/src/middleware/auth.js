@@ -55,6 +55,18 @@ const PERMISSIONS = {
 const isFullAccessToken = (decoded) =>
   Boolean(decoded && decoded.role && !decoded.step);
 
+// Sliding inactivity timeout. Heartbeats do not count as user activity, so an
+// idle tab cannot keep a session alive forever. The token itself still lives
+// for JWT_EXPIRES; this is the shorter, activity-based limit.
+const SESSION_IDLE_MS = Number(process.env.SESSION_IDLE_MS || 30 * 60 * 1000);
+const sessionActivity = new Map();
+
+function clearSessionActivity(userId) {
+  if (userId) {
+    sessionActivity.delete(userId);
+  }
+}
+
 // Authentication middleware
 const authenticate = async (req, res, next) => {
   try {
@@ -70,6 +82,23 @@ const authenticate = async (req, res, next) => {
 
     if (!isFullAccessToken(decoded)) {
       return res.status(403).json({ error: 'Invalid or expired token' });
+    }
+
+    const isHeartbeat = String(req.originalUrl || '').includes('/auth/heartbeat');
+    if (!isHeartbeat) {
+      // A fresh token always resets the idle clock (re-login after timeout).
+      const last = Math.max(
+        sessionActivity.get(decoded.id) || 0,
+        (decoded.iat || 0) * 1000,
+      );
+      if (last && Date.now() - last > SESSION_IDLE_MS) {
+        clearSessionActivity(decoded.id);
+        return res.status(401).json({
+          error: 'Session expired due to inactivity. Please sign in again.',
+          code: 'SESSION_IDLE_TIMEOUT',
+        });
+      }
+      sessionActivity.set(decoded.id, Date.now());
     }
 
     // Attach user info to request. The tenant comes from the verified token,
@@ -150,4 +179,6 @@ module.exports = {
   ROLES,
   PERMISSIONS,
   JWT_SECRET,
+  clearSessionActivity,
+  SESSION_IDLE_MS,
 };
