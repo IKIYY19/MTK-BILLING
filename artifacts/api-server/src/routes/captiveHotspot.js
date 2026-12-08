@@ -438,6 +438,38 @@ router.get("/analytics", authenticate, requirePermission("reports:read"), async 
   }
 });
 
+// Admin: inspect recent hotspot sessions for support/debugging.
+router.get(
+  "/admin/sessions",
+  authenticate,
+  requireRole(ROLES.ADMIN),
+  async (req, res) => {
+    try {
+      const params = [];
+      let where = "1=1";
+      if (req.query.router_id) {
+        params.push(req.query.router_id);
+        where += ` AND router_id = $${params.length}`;
+      }
+      if (req.tenantId) {
+        params.push(req.tenantId);
+        where += ` AND tenant_id = $${params.length}`;
+      }
+      const result = await global.db.query(
+        `SELECT id, status, mac_address, client_ip, amount, mpesa_receipt,
+                checkout_request_id, error_message, created_at, paid_at
+         FROM captive_hotspot_sessions
+         WHERE ${where}
+         ORDER BY created_at DESC LIMIT 50`,
+        params,
+      );
+      res.json(result.rows);
+    } catch (error) {
+      return publicError(res, error);
+    }
+  },
+);
+
 // Admin: re-query Daraja for pending hotspot sessions. Used to recover real
 // payments whose callback arrived while the provider query was still pending.
 router.post(
@@ -448,7 +480,7 @@ router.post(
     try {
       const requestedRouter = req.body?.router_id;
       const params = [];
-      let where = "status IN ('pending','initiating')";
+      let where = "status NOT IN ('authorized','expired','cancelled')";
       if (requestedRouter) {
         params.push(requestedRouter);
         where += ` AND router_id = $${params.length}`;
