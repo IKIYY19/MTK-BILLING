@@ -82,6 +82,8 @@ const routeLabels = {
   "/audit-logs": "Audit Logs",
   "/webhooks": "Webhooks",
   "/tenant-branding": "Tenant Branding",
+  "/tenant-billing": "Plan & Billing",
+  "/help": "Help & Support",
 };
 
 export function TopBar() {
@@ -153,10 +155,10 @@ export function TopBar() {
     return () => document.removeEventListener("mousedown", handleClick);
   }, []);
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setShowMenu(false);
-    clearAuth();
-    navigate("/login");
+    await clearAuth();
+    navigate("/login", { replace: true });
   };
 
   return (
@@ -276,9 +278,8 @@ export function TopBar() {
         </div>
 
         {/* User Profile */}
-        <div className="topbar-item">
+        <div className="topbar-item" ref={menuRef}>
           <button
-            ref={menuRef}
             onClick={() => setShowMenu(!showMenu)}
             className="topbar-user-btn"
           >
@@ -296,10 +297,16 @@ export function TopBar() {
               <button onClick={() => { navigate("/settings"); setShowMenu(false); }} className="topbar-menu-item">
                 <Settings className="w-4 h-4" /> Account Settings
               </button>
-              <button onClick={() => setMode(mode === "dark" ? "light" : "dark")} className="topbar-menu-item">
+              <button
+                onClick={() => {
+                  setMode(mode === "dark" ? "light" : "dark");
+                  setShowMenu(false);
+                }}
+                className="topbar-menu-item"
+              >
                 {mode === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
               </button>
-              <button onClick={() => navigate("/help")} className="topbar-menu-item">
+              <button onClick={() => { navigate("/help"); setShowMenu(false); }} className="topbar-menu-item">
                 <BookOpen className="w-4 h-4" /> Help & Support
               </button>
               <div className="topbar-menu-divider" />

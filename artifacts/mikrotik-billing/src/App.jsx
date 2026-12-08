@@ -37,6 +37,7 @@ const RoutersPage = lazy(() => import("./pages/RoutersPage"));
 const RouterLink = lazy(() => import("./pages/RouterLink"));
 const TenantSettingsPage = lazy(() => import("./pages/TenantSettingsPage"));
 const TenantBillingPage = lazy(() => import("./pages/TenantBillingPage").then(m => ({ default: m.TenantBillingPage })));
+const HelpPage = lazy(() => import("./pages/HelpPage").then(m => ({ default: m.HelpPage })));
 const WebhooksPage = lazy(() => import("./pages/WebhooksPage"));
 const IPAMPage = lazy(() => import("./pages/IPAMPage"));
 
@@ -393,6 +394,7 @@ function App() {
                         <Route path="/router-link" element={<RouterLink />} />
                         <Route path="/tenant-branding" element={<TenantSettingsPage />} />
                         <Route path="/tenant-billing" element={<TenantBillingPage />} />
+                        <Route path="/help" element={<HelpPage />} />
                         <Route path="/audit-logs" element={<AuditLogs />} />
                         <Route path="/webhooks" element={<WebhooksPage />} />
 
