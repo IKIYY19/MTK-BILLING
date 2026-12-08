@@ -66,7 +66,7 @@ export default function RouterLink() {
       const hostname = parsed.hostname.toLowerCase();
       if (!['http:', 'https:'].includes(parsed.protocol)) return 'Use an HTTP or HTTPS URL.';
       if (['localhost', '127.0.0.1', '::1'].includes(hostname)) return 'Use your computer LAN IP or public domain, not localhost.';
-      if (linkMode === 'remote' && parsed.protocol !== 'https:') return 'Remote routers need a public HTTPS server URL.';
+      if ((linkMode === 'remote' || linkMode === 'tailscale') && parsed.protocol !== 'https:') return 'Remote routers need a public HTTPS server URL.';
       if (parsed.protocol === 'http:' && !/^192\.168\.|^10\.|^172\.(1[6-9]|2\d|3[0-1])\./.test(hostname)) return 'Use HTTPS for remote routers.';
       return '';
     } catch { return 'Enter a valid server URL.'; }
@@ -664,12 +664,37 @@ export default function RouterLink() {
               </button>
               <button
                 type="button"
+                onClick={() => setLinkMode("tailscale")}
+                className={`flex-1 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${linkMode === "tailscale" ? "bg-emerald-500/20 text-emerald-300" : "text-zinc-400 hover:text-zinc-200"}`}
+              >
+                Remote / Tailscale
+              </button>
+              <button
+                type="button"
                 onClick={() => setLinkMode("remote")}
                 className={`flex-1 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${linkMode === "remote" ? "bg-violet-500/20 text-violet-300" : "text-zinc-400 hover:text-zinc-200"}`}
               >
-                Remote / CGNAT (one command)
+                Remote / WireGuard
               </button>
             </div>
+
+            {linkMode === "tailscale" && (
+              <div className="space-y-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-xs text-emerald-100/80">
+                <p className="font-medium text-emerald-300">Remote router over Tailscale</p>
+                <p>
+                  An always-on device at the router's site must already be on your
+                  Tailscale network and advertising that site's LAN subnet.
+                  Approve the route in Tailscale admin, then paste the command
+                  below on the router.
+                </p>
+                <p>
+                  The router reaches this server over its own internet connection;
+                  the billing server reaches the router back over Tailscale using
+                  the router's LAN IP. No WireGuard script or port forwarding is
+                  needed here.
+                </p>
+              </div>
+            )}
 
             {linkMode === "remote" && (
               <div className="space-y-3 rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
