@@ -746,14 +746,14 @@ async function handleMpesaCallback(req, res) {
       try {
         const mpesa = await getMpesaService();
         const queried = await mpesa.checkStkStatus(checkoutRequestId);
+        // Only a definitive provider result may override the callback. A
+        // pending query must not discard a callback that already carries a
+        // receipt and amount — that left real payments stuck in processing.
         if (queried.checkoutRequestId === checkoutRequestId && queried.resultCode !== null) {
           verification = queried;
-        } else {
-          verification = { ...verification, success: false, resultCode: null, description: 'Provider query still pending' };
         }
       } catch (queryError) {
         console.error('M-Pesa callback verification error:', queryError.message);
-        verification = { ...verification, success: false, resultCode: null, description: queryError.message };
       }
     }
     // Platform subscription payments (tenants paying their monthly fee) use

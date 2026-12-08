@@ -3,7 +3,12 @@ const { paymentLimiter } = require("../middleware/rateLimiter");
 const captiveHotspot = require("../services/captiveHotspot");
 const routerConnectionManager = require("../services/routerConnectionManager");
 const paymentsRouter = require("./payments");
-const { authenticate, requirePermission } = require("../middleware/auth");
+const {
+  authenticate,
+  requirePermission,
+  requireRole,
+  ROLES,
+} = require("../middleware/auth");
 
 const router = express.Router();
 const UUID_PATTERN =
@@ -432,5 +437,50 @@ router.get("/analytics", authenticate, requirePermission("reports:read"), async 
     return publicError(res, error);
   }
 });
+
+// Admin: re-query Daraja for pending hotspot sessions. Used to recover real
+// payments whose callback arrived while the provider query was still pending.
+router.post(
+  "/admin/reconcile",
+  authenticate,
+  requireRole(ROLES.ADMIN),
+  async (req, res) => {
+    try {
+      const requestedRouter = req.body?.router_id;
+      const params = [];
+      let where = "status IN ('pending','initiating')";
+      if (requestedRouter) {
+        params.push(requestedRouter);
+        where += ` AND router_id = $${params.length}`;
+      }
+      if (req.tenantId) {
+        params.push(req.tenantId);
+        where += ` AND tenant_id = $${params.length}`;
+      }
+      const result = await global.db.query(
+        `SELECT * FROM captive_hotspot_sessions WHERE ${where}
+         ORDER BY created_at DESC LIMIT 50`,
+        params,
+      );
+      const results = [];
+      for (const session of result.rows) {
+        try {
+          const updated = await checkProviderStatus(session);
+          results.push({
+            id: updated.id,
+            status: updated.status,
+            mpesa_receipt: updated.mpesa_receipt || null,
+            mac_address: updated.mac_address,
+          });
+        } catch (error) {
+          results.push({ id: session.id, status: session.status, error: error.message });
+        }
+      }
+      res.json({ checked: results.length, results });
+    } catch (error) {
+      return publicError(res, error);
+    }
+  },
+);
 
 module.exports = router;
