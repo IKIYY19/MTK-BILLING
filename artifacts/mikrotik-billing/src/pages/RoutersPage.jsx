@@ -9,6 +9,7 @@ import { useToastStore } from "../stores/toastStore";
 import { getToken } from "../lib/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card";
 import { Button } from "../components/ui/button";
+import { PageHeader } from "../components/PageHeader";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 const getRealtimeOrigin = () => {
@@ -582,13 +583,12 @@ export default function RoutersPage() {
   };
 
   return (
-    <div className="p-6 max-w-4xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Router className="w-6 h-6 text-blue-400" /> Routers
-        </h1>
-        <p className="text-zinc-400 text-sm mt-1">Link, manage, and monitor your MikroTik routers</p>
-      </div>
+    <div className="ui-page max-w-5xl">
+      <PageHeader
+        icon={Router}
+        title="Routers"
+        subtitle="Link, manage, and monitor your MikroTik routers"
+      />
 
       {/* Tabs */}
       <div className="flex gap-1 bg-zinc-900/60 border border-zinc-800/50 rounded-xl p-1">

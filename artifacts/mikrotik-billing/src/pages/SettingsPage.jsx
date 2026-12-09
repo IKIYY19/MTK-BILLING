@@ -48,6 +48,7 @@ import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { Label } from "../components/ui/label";
 import { useTheme } from "../contexts/ThemeContext";
+import { PageHeader } from "../components/PageHeader";
 import { useToastStore } from "../stores/toastStore";
 
 const API = import.meta.env.VITE_API_URL || "/api";
@@ -596,14 +597,12 @@ export function SettingsPage() {
   const dateFormats = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD", "DD-MM-YYYY"];
 
   return (
-    <div className="p-8">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-white">Settings</h1>
-        <p className="text-zinc-400 mt-1">
-          Configure your application settings
-        </p>
-      </div>
+    <div className="ui-page">
+      <PageHeader
+        icon={Building2}
+        title="Settings"
+        subtitle="Configure your application settings"
+      />
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-zinc-800 mb-6">

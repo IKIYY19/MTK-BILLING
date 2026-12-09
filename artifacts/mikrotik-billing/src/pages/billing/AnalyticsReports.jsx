@@ -5,6 +5,7 @@ import {
   Calendar, Download, BarChart3, PieChart, LineChart, Filter, RefreshCw,
   Target, UserMinus, Zap, Clock, ChevronDown
 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -382,18 +383,19 @@ export function AnalyticsReports() {
       <div className="absolute inset-0 bg-noise" />
 
       {/* Header */}
-      <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Analytics & Reports</h1>
-          <p className="text-zinc-400 mt-1">Revenue trends, churn analysis & customer growth</p>
-        </div>
-        <div className="flex items-center gap-3">
-          <PeriodSelector period={period} setPeriod={setPeriod} />
-          <button onClick={fetchData} className="btn-ghost">
-            <RefreshCw className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        icon={BarChart3}
+        title="Analytics & Reports"
+        subtitle="Revenue trends, churn analysis & customer growth"
+        actions={
+          <div className="flex items-center gap-3">
+            <PeriodSelector period={period} setPeriod={setPeriod} />
+            <button onClick={fetchData} className="btn-ghost">
+              <RefreshCw className="w-4 h-4" />
+            </button>
+          </div>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="relative grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">

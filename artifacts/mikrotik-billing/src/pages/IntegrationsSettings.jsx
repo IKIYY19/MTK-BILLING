@@ -8,6 +8,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast';
+import { PageHeader } from '../components/PageHeader';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
 
@@ -712,17 +713,11 @@ export default function IntegrationsSettings() {
       <div className="max-w-7xl mx-auto relative z-10 space-y-8">
         
         {/* Header Section */}
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-          <div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-white flex items-center gap-3">
-              <Settings className="w-8 h-8 text-blue-500 animate-spin-slow" />
-              Integrations Settings
-            </h1>
-            <p className="text-gray-400 text-sm mt-1">
-              Configure SMS gateways, payment platforms, webhooks, and storage services.
-            </p>
-          </div>
-        </div>
+        <PageHeader
+          icon={Settings}
+          title="Integrations Settings"
+          subtitle="Configure SMS gateways, payment platforms, webhooks, and storage services."
+        />
 
         {/* Stats Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

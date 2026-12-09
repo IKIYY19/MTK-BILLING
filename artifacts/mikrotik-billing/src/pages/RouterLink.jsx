@@ -27,6 +27,7 @@ import {
   CardTitle,
 } from "../components/ui/card";
 import { Button } from "../components/ui/button";
+import { PageHeader } from "../components/PageHeader";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -522,16 +523,12 @@ export default function RouterLink() {
   ]);
 
   return (
-    <div className="p-6 max-w-3xl mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-          <Router className="w-6 h-6 text-blue-400" />
-          Link MikroTik Router
-        </h1>
-        <p className="text-zinc-400 text-sm mt-1">
-          One command to connect your MikroTik router to your billing system
-        </p>
-      </div>
+    <div className="ui-page max-w-4xl">
+      <PageHeader
+        icon={Router}
+        title="Link MikroTik Router"
+        subtitle="One command to connect your MikroTik router to your billing system"
+      />
 
       {/* Step 1: API Key */}
       <Card className="bg-zinc-900/60 border-zinc-800/50">
