@@ -169,6 +169,7 @@ services:
       net.ipv4.ip_forward: "1"
     volumes:
       - wg-config:/etc/wireguard
+      - logos:/app/artifacts/api-server/src/public/logos
     depends_on:
       postgres:
         condition: service_healthy
@@ -180,3 +181,4 @@ volumes:
   pgdata:
   wg-config:
   tailscale-state:
+  logos:
