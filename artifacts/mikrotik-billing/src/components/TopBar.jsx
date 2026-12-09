@@ -84,6 +84,7 @@ const routeLabels = {
   "/tenant-branding": "Tenant Branding",
   "/tenant-billing": "Plan & Billing",
   "/help": "Help & Support",
+  "/calendar": "Calendar",
 };
 
 export function TopBar() {

@@ -52,6 +52,7 @@ const tenantTables = [
   "network_topologies",
   "tenant_subscriptions",
   "tenant_platform_payments",
+  "calendar_events",
 ];
 
 // Tables whose pre-existing NULL tenant rows belong to the default tenant.

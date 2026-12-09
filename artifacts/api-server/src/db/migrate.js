@@ -7,6 +7,7 @@ const unifiedMigrations = require("./unifiedMigrations");
 const tenantMigrations = require("./tenantMigrations");
 const { runTenantBillingMigrations } = require("./tenantBillingMigrations");
 const { runEmailOtpMigrations } = require("./emailOtpMigrations");
+const { runCalendarMigrations } = require("./calendarMigrations");
 const provisioningQueueMigrations = require("./provisioningQueueMigrations");
 const { runRlsMigrations } = require("./rlsMigrations");
 const { runSchemaFixesMigrations } = require("./schemaFixesMigrations");
@@ -465,6 +466,9 @@ async function runMigrations() {
 
     // Email OTP verification for new tenant signups
     await runEmailOtpMigrations(db);
+
+    // Billing calendar events
+    await runCalendarMigrations(db);
 
     // Run provisioning migrations (routers table)
     for (const migration of provisioningMigrations) {

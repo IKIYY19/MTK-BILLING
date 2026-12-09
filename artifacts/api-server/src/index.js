@@ -802,6 +802,7 @@ const startServer = async () => {
       require("./routes/integrations"),
     );
     app.use("/api/dashboard", authenticate, require("./routes/dashboard"));
+    app.use("/api/calendar", require("./routes/calendar"));
     app.use(
       "/api/ai",
       authenticate,

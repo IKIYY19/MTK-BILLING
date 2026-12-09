@@ -56,6 +56,7 @@ import {
   LayoutGrid,
   Monitor,
   ShieldCheck,
+  CalendarDays,
 } from "lucide-react";
 import { clearAuth } from "../lib/auth";
 import { SearchButton } from "./GlobalSearch";
@@ -66,6 +67,7 @@ const API = import.meta.env.VITE_API_URL || "/api";
 // ─── Nav Group Definitions ───────────────────────────────────────────────────
 const mainNavItems = [
   { to: "/", icon: LayoutDashboard, label: "Dashboard", feature: "dashboard" },
+  { to: "/calendar", icon: CalendarDays, label: "Calendar", feature: "dashboard" },
   { to: "/routers", icon: Router, label: "Routers", feature: "settings" },
   { to: "/router-link", icon: Link, label: "Router Link", feature: "settings" },
   { to: "/integrations", icon: Key, label: "Integrations", feature: "integrations" },
