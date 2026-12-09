@@ -375,6 +375,117 @@ async function reconcileSubscription(subscription) {
   return suspendSubscriptionSecret(subscription);
 }
 
+const PAYMENT_WALL_PROFILE = "payment-wall";
+const PAYMENT_WALL_POOL = "payment-wall-pool";
+const PAYMENT_WALL_LIST = "billing-payment-wall";
+
+function paymentWallTarget() {
+  const raw = String(
+    process.env.PAYMENT_WALL_URL || "http://192.168.100.19:5080/hotspot",
+  );
+  try {
+    const url = new URL(raw);
+    return {
+      address: process.env.PAYMENT_WALL_IP || url.hostname,
+      port: Number(url.port) || (url.protocol === "https:" ? 443 : 80),
+    };
+  } catch {
+    return { address: "192.168.100.19", port: 5080 };
+  }
+}
+
+async function ensurePaymentWall(connectionId) {
+  const subnet = String(process.env.PAYMENT_WALL_SUBNET || "10.250.0").replace(/\/$/, "");
+
+  const pools = await print(connectionId, "/ip/pool", ".id,name,ranges");
+  if (!pools.some((pool) => pool.name === PAYMENT_WALL_POOL)) {
+    await execute(connectionId, "/ip/pool/add", {
+      name: PAYMENT_WALL_POOL,
+      ranges: `${subnet}.2-${subnet}.254`,
+    });
+  }
+
+  const profiles = await print(connectionId, "/ppp/profile", ".id,name");
+  if (!profiles.some((profile) => profile.name === PAYMENT_WALL_PROFILE)) {
+    await execute(connectionId, "/ppp/profile/add", {
+      name: PAYMENT_WALL_PROFILE,
+      "local-address": `${subnet}.1`,
+      "remote-address": PAYMENT_WALL_POOL,
+      "dns-server": `${subnet}.1`,
+      "rate-limit": process.env.PAYMENT_WALL_RATE_LIMIT || "64k/64k",
+      "only-one": "yes",
+      comment: "billing payment wall for suspended accounts",
+    });
+  }
+
+  const target = paymentWallTarget();
+  const filters = await print(connectionId, "/ip/firewall/filter", ".id,chain,action,comment");
+  const filterRules = [
+    {
+      comment: "billing-payment-wall-dns-udp",
+      args: { chain: "input", action: "accept", protocol: "udp", "dst-port": "53", "src-address-list": PAYMENT_WALL_LIST },
+    },
+    {
+      comment: "billing-payment-wall-dns-tcp",
+      args: { chain: "input", action: "accept", protocol: "tcp", "dst-port": "53", "src-address-list": PAYMENT_WALL_LIST },
+    },
+    {
+      comment: "billing-payment-wall-portal",
+      args: { chain: "forward", action: "accept", "dst-address": target.address, "src-address-list": PAYMENT_WALL_LIST },
+    },
+    {
+      comment: "billing-payment-wall-block",
+      args: { chain: "forward", action: "reject", "src-address-list": PAYMENT_WALL_LIST },
+    },
+  ];
+  for (const rule of filterRules) {
+    if (!filters.some((entry) => entry.comment === rule.comment)) {
+      await execute(connectionId, "/ip/firewall/filter/add", { ...rule.args, comment: rule.comment });
+    }
+  }
+
+  const nat = await print(connectionId, "/ip/firewall/nat", ".id,chain,action,comment");
+  if (!nat.some((entry) => entry.comment === "billing-payment-wall-http")) {
+    await execute(connectionId, "/ip/firewall/nat/add", {
+      chain: "dstnat",
+      action: "dst-nat",
+      protocol: "tcp",
+      "dst-port": "80",
+      "src-address-list": PAYMENT_WALL_LIST,
+      "to-addresses": target.address,
+      "to-ports": String(target.port),
+      comment: "billing-payment-wall-http",
+      "place-before": nat[0]?.[".id"] || nat[0]?.id || "0",
+    });
+  }
+
+  return { profile: PAYMENT_WALL_PROFILE, addressList: PAYMENT_WALL_LIST, portal: target };
+}
+
+async function assignPaymentWallSecret(subscription) {
+  if (!subscription.mikrotik_connection_id || !subscription.pppoe_username) {
+    return { success: false, status: "skipped" };
+  }
+  await ensurePaymentWall(subscription.mikrotik_connection_id);
+  const existing = await findSecret(
+    subscription.mikrotik_connection_id,
+    subscription.pppoe_username,
+  );
+  if (!existing) {
+    return { success: false, status: "not_found" };
+  }
+  await execute(subscription.mikrotik_connection_id, "/ppp/secret/set", {
+    numbers: existing[".id"] || existing.name,
+    profile: PAYMENT_WALL_PROFILE,
+    disabled: "no",
+  });
+  await disconnectActiveSession(
+    subscription.mikrotik_connection_id,
+    subscription.pppoe_username,
+  );
+  return { success: true, status: "synced", action: "payment_wall" };
+}
+
 module.exports = {
   getConnectionById,
   print,
@@ -391,4 +502,6 @@ module.exports = {
   applyRateLimitToActiveSession,
   executeSuspendSecretDirectly,
   executeDeleteSecretDirectly,
+  ensurePaymentWall,
+  assignPaymentWallSecret,
 };

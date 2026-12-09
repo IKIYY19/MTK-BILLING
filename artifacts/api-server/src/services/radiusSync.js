@@ -125,6 +125,40 @@ async function ensurePlanRadiusGroup(plan) {
   // Access-Reject, so it is intentionally omitted.
 }
 
+const PAYMENT_WALL_GROUP = "payment_wall";
+
+// A suspended user can either be rejected outright (default) or placed in a
+// restricted group that receives an IP on a walled-in network and can reach
+// the payment portal. Opt-in because it changes what a suspended account gets.
+async function ensurePaymentWallGroup() {
+  const db = getDb();
+  const replies = [
+    ["Mikrotik-Group", "payment-wall"],
+    ["Mikrotik-Rate-Limit", process.env.PAYMENT_WALL_RATE_LIMIT || "64k/64k"],
+    // RouterOS adds every session in this group to the address-list below, so
+    // firewall rules can wall it in without per-user configuration.
+    ["Mikrotik-Address-List", "billing-payment-wall"],
+  ];
+  for (const [attribute, value] of replies) {
+    const existing = await db.query(
+      "SELECT id FROM radgroupreply WHERE groupname = $1 AND attribute = $2 LIMIT 1",
+      [PAYMENT_WALL_GROUP, attribute],
+    );
+    if (existing.rows.length > 0) {
+      await db.query(
+        "UPDATE radgroupreply SET value = $2 WHERE id = $1",
+        [existing.rows[0].id, value],
+      );
+    } else {
+      await db.query(
+        `INSERT INTO radgroupreply (groupname, attribute, op, value)
+         VALUES ($1, $2, '=', $3)`,
+        [PAYMENT_WALL_GROUP, attribute, value],
+      );
+    }
+  }
+}
+
 async function upsertRadiusUser(subscription) {
   await ensureRadiusTables();
 
@@ -225,6 +259,45 @@ async function upsertRadiusUser(subscription) {
 
     logger.info(`RADIUS user synced: ${username} (active)`, { subscriptionId: subscription.id });
     return { success: true, status: "synced", action: "upserted" };
+  } else if (process.env.PPPOE_PAYMENT_WALL_ENABLED === "true") {
+    // Walled-in access: accept the credentials but put the session in a
+    // restricted profile that can only reach the payment portal.
+    await ensurePaymentWallGroup();
+    const passwordCheck = await db.query(
+      "SELECT id FROM radcheck WHERE username = $1 AND attribute = 'Cleartext-Password'",
+      [username],
+    );
+    if (passwordCheck.rows.length > 0) {
+      await db.query(
+        "UPDATE radcheck SET value = $1 WHERE username = $2 AND attribute = 'Cleartext-Password'",
+        [password, username],
+      );
+    } else {
+      await db.query(
+        `INSERT INTO radcheck (username, attribute, op, value, customer_id, subscription_id)
+         VALUES ($1, 'Cleartext-Password', ':=', $2, $3, $4)`,
+        [username, password, customerId, subscription.id],
+      );
+    }
+    await db.query(
+      "DELETE FROM radcheck WHERE username = $1 AND attribute = 'Auth-Type' AND value = 'Reject'",
+      [username],
+    );
+    await db.query(
+      "DELETE FROM radreply WHERE username = $1 AND attribute = 'Mikrotik-Rate-Limit'",
+      [username],
+    );
+    await db.query(
+      "DELETE FROM radusergroup WHERE username = $1",
+      [username],
+    );
+    await db.query(
+      `INSERT INTO radusergroup (username, groupname, priority) VALUES ($1, $2, 1)`,
+      [username, PAYMENT_WALL_GROUP],
+    );
+
+    logger.info(`RADIUS user moved to payment wall: ${username}`, { subscriptionId: subscription.id });
+    return { success: true, status: "synced", action: "payment_wall" };
   } else {
     const disabled = await db.query(
       "SELECT id FROM radcheck WHERE username = $1 AND attribute = 'Auth-Type' AND value = 'Reject'",

@@ -99,7 +99,10 @@ async function runAutoSuspend() {
 
       if (sub.mikrotik_connection_id && sub.pppoe_username) {
         try {
-          const syncResult = await mikrotikProvisioning.suspendSubscriptionSecret(sub);
+          const paymentWall = process.env.PPPOE_PAYMENT_WALL_ENABLED === "true";
+          const syncResult = paymentWall
+            ? await mikrotikProvisioning.assignPaymentWallSecret(sub)
+            : await mikrotikProvisioning.suspendSubscriptionSecret(sub);
           if (syncResult?.success) {
             results.mikrotik_disabled.push({ subscription_id: sub.id, pppoe_username: sub.pppoe_username });
           } else {
