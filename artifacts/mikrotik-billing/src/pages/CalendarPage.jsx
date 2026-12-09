@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { getToken } from "../lib/auth";
 import { useToast } from "../hooks/useToast";
+import { PageHeader } from "../components/PageHeader";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
@@ -192,49 +193,42 @@ export function CalendarPage() {
   };
 
   return (
-    <div className="p-6 lg:p-8 h-full overflow-y-auto">
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-        <div className="flex items-center gap-3">
-          <CalendarDays className="w-7 h-7 text-blue-400" />
-          <div>
-            <h1 className="text-2xl font-bold text-white">Calendar</h1>
-            <p className="text-zinc-400 text-sm">
-              Invoice due dates, expiries, payments and your own events
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setCurrent(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
-            className="rounded-lg border border-zinc-700 px-3 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
-          >
-            Today
-          </button>
-          <button
-            onClick={() => setCurrent(new Date(current.getFullYear(), current.getMonth() - 1, 1))}
-            className="rounded-lg border border-zinc-700 p-2 text-zinc-300 hover:bg-zinc-800"
-            aria-label="Previous month"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <span className="min-w-[160px] text-center font-semibold text-white">
-            {current.toLocaleDateString("en-KE", { month: "long", year: "numeric" })}
-          </span>
-          <button
-            onClick={() => setCurrent(new Date(current.getFullYear(), current.getMonth() + 1, 1))}
-            className="rounded-lg border border-zinc-700 p-2 text-zinc-300 hover:bg-zinc-800"
-            aria-label="Next month"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => openCreate()}
-            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500"
-          >
-            <Plus className="w-4 h-4" /> Add event
-          </button>
-        </div>
-      </div>
+    <div className="ui-page h-full overflow-y-auto">
+      <PageHeader
+        icon={CalendarDays}
+        title="Calendar"
+        subtitle="Invoice due dates, expiries, payments and your own events"
+        actions={
+          <>
+            <button
+              onClick={() => setCurrent(new Date(new Date().getFullYear(), new Date().getMonth(), 1))}
+              className="ui-btn ui-btn-ghost"
+            >
+              Today
+            </button>
+            <button
+              onClick={() => setCurrent(new Date(current.getFullYear(), current.getMonth() - 1, 1))}
+              className="ui-btn ui-btn-ghost !px-3"
+              aria-label="Previous month"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="min-w-[160px] text-center font-semibold" style={{ color: "var(--text-primary)" }}>
+              {current.toLocaleDateString("en-KE", { month: "long", year: "numeric" })}
+            </span>
+            <button
+              onClick={() => setCurrent(new Date(current.getFullYear(), current.getMonth() + 1, 1))}
+              className="ui-btn ui-btn-ghost !px-3"
+              aria-label="Next month"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <button onClick={() => openCreate()} className="ui-btn ui-btn-primary">
+              <Plus className="w-4 h-4" /> Add event
+            </button>
+          </>
+        }
+      />
 
       <div className="flex flex-wrap gap-2 mb-5">
         {TYPES.map((type) => (
@@ -260,7 +254,7 @@ export function CalendarPage() {
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-5">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 overflow-hidden">
+        <div className="ui-card overflow-hidden">
           <div className="grid grid-cols-7 border-b border-zinc-800">
             {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((label) => (
               <div key={label} className="px-3 py-2 text-center text-xs font-semibold uppercase tracking-wider text-zinc-500">
@@ -322,7 +316,7 @@ export function CalendarPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <div className="ui-card p-5">
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-semibold text-white">
               {new Date(`${selected}T12:00:00`).toLocaleDateString("en-KE", {

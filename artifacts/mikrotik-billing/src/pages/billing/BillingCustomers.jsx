@@ -21,6 +21,7 @@ import {
   Users,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
+import { PageHeader } from "../../components/PageHeader";
 import { MpesaStkModal } from "../../components/MpesaStkModal";
 import AirtelStkModal from "../../components/AirtelStkModal";
 import MtnStkModal from "../../components/MtnStkModal";
@@ -481,15 +482,11 @@ export function BillingCustomers() {
   return (
     <>
     <div className="customers-page">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h2 className="text-2xl font-bold text-white gradient-text">
-            Customers ({customers.length})
-          </h2>
-          <p className="text-slate-400 mt-1">
-            Manage customer accounts and contact info
-          </p>
-        </div>
+      <PageHeader
+        icon={Users}
+        title={`Customers (${customers.length})`}
+        subtitle="Manage customer accounts and contact info"
+        actions={
         <div className="flex items-center gap-3">
           {connections.length > 0 && (
             <select
@@ -533,7 +530,8 @@ export function BillingCustomers() {
             <UserPlus className="w-5 h-5" /> Add Customer
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {/* Bulk Actions */}
       <div className="flex items-center gap-3 mb-4 flex-wrap">

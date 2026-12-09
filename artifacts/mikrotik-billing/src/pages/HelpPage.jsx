@@ -1,5 +1,6 @@
 import React from "react";
 import { BookOpen, MessageCircle, ShieldCheck, CreditCard } from "lucide-react";
+import { PageHeader } from "../components/PageHeader";
 
 const topics = [
   {
@@ -16,22 +17,18 @@ const topics = [
 
 export function HelpPage() {
   return (
-    <div className="p-6 lg:p-8 max-w-4xl mx-auto overflow-y-auto h-full">
-      <div className="flex items-center gap-3 mb-6">
-        <BookOpen className="w-7 h-7 text-blue-400" />
-        <div>
-          <h1 className="text-2xl font-bold text-white">Help &amp; Support</h1>
-          <p className="text-zinc-400 text-sm mt-1">
-            Quick answers for Giraffe Networks billing
-          </p>
-        </div>
-      </div>
+    <div className="ui-page max-w-4xl overflow-y-auto h-full">
+      <PageHeader
+        icon={BookOpen}
+        title="Help & Support"
+        subtitle="Quick answers for Giraffe Networks billing"
+      />
 
       <div className="grid md:grid-cols-2 gap-4">
         {topics.map(({ icon: Icon, title, body }) => (
           <div
             key={title}
-            className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5"
+            className="ui-card ui-card-pad"
           >
             <div className="flex items-center gap-2 text-white font-semibold mb-2">
               <Icon className="w-5 h-5 text-blue-400" /> {title}
@@ -41,7 +38,7 @@ export function HelpPage() {
         ))}
       </div>
 
-      <div className="mt-6 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+      <div className="mt-6 ui-card ui-card-pad">
         <div className="flex items-center gap-2 text-white font-semibold mb-3">
           <MessageCircle className="w-5 h-5 text-emerald-400" /> Contact support
         </div>

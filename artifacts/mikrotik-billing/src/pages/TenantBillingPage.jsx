@@ -3,6 +3,7 @@ import axios from "axios";
 import { CreditCard, RefreshCw, CheckCircle2, AlertTriangle, Clock } from "lucide-react";
 import { useToast } from "../hooks/useToast";
 import { getToken } from "../lib/auth";
+import { PageHeader } from "../components/PageHeader";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}` });
@@ -102,21 +103,17 @@ export function TenantBillingPage() {
           : { text: "Read-only — payment required", cls: "bg-red-500/15 text-red-400 border-red-500/30" };
 
   return (
-    <div className="p-6 lg:p-8 max-w-5xl mx-auto space-y-6 overflow-y-auto h-full">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Plan &amp; Billing</h1>
-          <p className="text-zinc-400 text-sm mt-1">
-            Your platform subscription for Giraffe Billing
-          </p>
-        </div>
-        <button
-          onClick={load}
-          className="flex items-center gap-2 px-3 py-2 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 text-sm"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-        </button>
-      </div>
+    <div className="ui-page max-w-5xl overflow-y-auto h-full">
+      <PageHeader
+        icon={CreditCard}
+        title="Plan & Billing"
+        subtitle="Your platform subscription for Giraffe Billing"
+        actions={
+          <button onClick={load} className="ui-btn ui-btn-ghost">
+            <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+          </button>
+        }
+      />
 
       {status.message && (
         <div
@@ -132,7 +129,7 @@ export function TenantBillingPage() {
       )}
 
       <div className="grid md:grid-cols-3 gap-4">
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <div className="ui-card ui-card-pad">
           <div className="text-xs uppercase tracking-wider text-zinc-500">Current plan</div>
           <div className="text-3xl font-bold text-white mt-2">{tier}</div>
           <span className={`inline-block mt-3 px-2.5 py-1 rounded-full border text-xs ${badge.cls}`}>
@@ -145,7 +142,7 @@ export function TenantBillingPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <div className="ui-card ui-card-pad">
           <div className="text-xs uppercase tracking-wider text-zinc-500">Clients</div>
           <div className="text-3xl font-bold text-white mt-2">{status.usage.clients}</div>
           <div className="text-xs text-zinc-500 mt-3">
@@ -161,7 +158,7 @@ export function TenantBillingPage() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+        <div className="ui-card ui-card-pad">
           <div className="text-xs uppercase tracking-wider text-zinc-500">Collected this month</div>
           <div className="text-3xl font-bold text-white mt-2">{money(status.usage.revenue)}</div>
           <div className="text-xs text-zinc-500 mt-3">
@@ -178,7 +175,7 @@ export function TenantBillingPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+      <div className="ui-card ui-card-pad">
         <div className="flex items-center gap-2 text-white font-semibold mb-1">
           <CreditCard className="w-5 h-5 text-blue-400" /> Pay with M-Pesa
         </div>
@@ -233,7 +230,7 @@ export function TenantBillingPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-6">
+      <div className="ui-card ui-card-pad">
         <div className="flex items-center gap-2 text-white font-semibold mb-4">
           <Clock className="w-5 h-5 text-zinc-400" /> Payment history
         </div>

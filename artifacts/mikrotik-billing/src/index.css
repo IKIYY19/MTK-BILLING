@@ -2,6 +2,253 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ─── Shared UI component layer ─────────────────────────────────────────────
+   One consistent visual language across every section. All colours come from
+   the theme variables above so light/dark/themes keep working automatically.
+*/
+@layer components {
+  .ui-page {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 1.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+  }
+
+  .ui-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .ui-title {
+    font-size: 1.6rem;
+    line-height: 1.2;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .ui-subtitle {
+    margin-top: 0.35rem;
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+  }
+
+  .ui-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+  }
+
+  .ui-card {
+    border-radius: 1rem;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ui-card-hover:hover {
+    border-color: var(--border-accent);
+    box-shadow: var(--shadow-md);
+  }
+
+  .ui-card-pad {
+    padding: 1.35rem;
+  }
+
+  .ui-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 1rem 1.35rem;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .ui-card-title {
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+
+  .ui-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.75rem;
+    padding: 0.6rem 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: filter 150ms ease, transform 150ms ease, background 150ms ease;
+    white-space: nowrap;
+  }
+
+  .ui-btn:hover { filter: brightness(1.07); }
+  .ui-btn:active { transform: translateY(1px); }
+  .ui-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+  .ui-btn-primary {
+    background: var(--gradient-primary);
+    color: #ffffff;
+  }
+
+  .ui-btn-ghost {
+    border: 1px solid var(--border-medium);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+  }
+
+  .ui-btn-danger {
+    border: 1px solid color-mix(in srgb, var(--accent-rose) 45%, transparent);
+    color: var(--accent-rose);
+    background: color-mix(in srgb, var(--accent-rose) 8%, transparent);
+  }
+
+  .ui-input,
+  .ui-select,
+  .ui-textarea {
+    width: 100%;
+    border-radius: 0.75rem;
+    border: 1px solid var(--border-medium);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    padding: 0.65rem 0.85rem;
+    font-size: 0.875rem;
+    outline: none;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .ui-input::placeholder,
+  .ui-textarea::placeholder { color: var(--text-dim); }
+
+  .ui-input:focus,
+  .ui-select:focus,
+  .ui-textarea:focus {
+    border-color: var(--gradient-primary);
+    box-shadow: var(--shadow-glow);
+  }
+
+  .ui-label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+  }
+
+  .ui-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.2rem 0.6rem;
+    font-size: 0.72rem;
+    font-weight: 650;
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    background: var(--bg-surface);
+  }
+
+  .ui-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+  }
+
+  .ui-th {
+    text-align: left;
+    padding: 0.75rem 1rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    border-bottom: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+  }
+
+  .ui-td {
+    padding: 0.85rem 1rem;
+    border-bottom: 1px solid var(--border-subtle);
+    color: var(--text-primary);
+  }
+
+  .ui-tr-hover:hover { background: var(--bg-surface); }
+
+  .ui-grid {
+    display: grid;
+    gap: 1.25rem;
+  }
+
+  .ui-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ui-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ui-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+  @media (max-width: 1100px) {
+    .ui-grid-3, .ui-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 700px) {
+    .ui-grid-2, .ui-grid-3, .ui-grid-4 { grid-template-columns: 1fr; }
+  }
+
+  .ui-kpi {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 1.25rem;
+    border-radius: 1rem;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .ui-kpi-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .ui-kpi-value {
+    font-size: 1.7rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+
+  .ui-kpi-note {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+  }
+
+  .ui-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 2.5rem 1rem;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+  }
+
+  .ui-divider {
+    height: 1px;
+    background: var(--border-subtle);
+  }
+}
+
 @layer base {
     :root {
         --background: 190 20% 95%;
