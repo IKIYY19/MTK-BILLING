@@ -9,6 +9,7 @@ const billingData = require("../services/billingData");
 const mikrotikProvisioning = require("../services/mikrotikProvisioning");
 const radiusPod = require("../services/radiusPod");
 const radiusSync = require("../services/radiusSync");
+const notificationService = require("../services/notificationService");
 const logger = require("../utils/logger");
 
 async function runAutoSuspend() {
@@ -55,6 +56,25 @@ async function runAutoSuspend() {
         sub.pppoe_username || sub.customer_id,
         `${daysOverdue} days overdue`,
       ).catch(() => {});
+
+      // Tell the customer how to restore service immediately. PPPoE clients
+      // cannot be redirected once disconnected, so the pay link goes by SMS.
+      try {
+        const customer = await billingData.getCustomerById(sub.customer_id);
+        const invoice = overdueInvoices[0];
+        if (customer?.phone && invoice) {
+          const baseUrl = String(
+            process.env.APP_URL || process.env.PUBLIC_APP_URL || "",
+          ).replace(/\/$/, "");
+          await notificationService.triggerSMS("service_suspended", {
+            customer,
+            invoice,
+            custom_message: `Service suspended: invoice ${invoice.invoice_number} is ${daysOverdue} day(s) overdue. Pay here: ${baseUrl}/pay/${invoice.id} — service restores automatically once payment is confirmed.`,
+          });
+        }
+      } catch (e) {
+        logger.warn("[AutoSuspend] Could not notify customer", { error: e.message });
+      }
 
       if (sub.pppoe_username) {
         try {
@@ -116,10 +136,16 @@ async function runAutoSuspend() {
 }
 
 function startCron() {
-  const interval = 24 * 60 * 60 * 1000;
-  logger.info("[AutoSuspend] Cron started (every 24h)");
+  // Near-real-time enforcement: an invoice becomes overdue the moment its due
+  // date passes, so suspension must run frequently, not once a day.
+  const configured = Number(process.env.AUTO_SUSPEND_INTERVAL_MS);
+  const interval =
+    Number.isFinite(configured) && configured >= 60000
+      ? configured
+      : 5 * 60 * 1000;
+  logger.info(`[AutoSuspend] Cron started (every ${Math.round(interval / 60000)} min)`);
 
-  setTimeout(() => runAutoSuspend(), 5 * 60 * 1000);
+  setTimeout(() => runAutoSuspend(), 60 * 1000);
   setInterval(runAutoSuspend, interval);
 }
 

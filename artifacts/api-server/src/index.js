@@ -941,6 +941,16 @@ const startServer = async () => {
         });
       }
 
+      // Start hotspot payment reconciliation cron
+      try {
+        require("./cron/hotspotReconcile").startCron();
+        logger.info("Hotspot payment reconciliation cron started");
+      } catch (e) {
+        logger.warn("Could not start hotspot reconcile cron", {
+          error: e.message,
+        });
+      }
+
       // Start payment reminders cron
       try {
         const {

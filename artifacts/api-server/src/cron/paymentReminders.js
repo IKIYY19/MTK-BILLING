@@ -35,9 +35,16 @@ async function runPaymentReminders() {
       }
     }
 
-    if (reminders.length === 0) {
-      console.log("[Cron] No upcoming invoice reminders");
-      return;
+    // Overdue reminders — the customer must get a pay link after the due date,
+    // not just before it. Negative day values indicate days overdue.
+    for (const overdueDays of [1, 3, 7]) {
+      const date = new Date();
+      date.setDate(date.getDate() - overdueDays);
+      const dateStr = date.toISOString().split("T")[0];
+      const invoices = await repo.invoices.getByDueDate(dateStr);
+      if (invoices.length > 0) {
+        reminders.push({ days: -overdueDays, invoices });
+      }
     }
 
     // 2. Send reminders for each invoice
@@ -47,7 +54,7 @@ async function runPaymentReminders() {
       }
     }
 
-    console.log("[Cron] Payment reminders completed");
+    console.log(`[Cron] Payment reminders completed (${reminders.length} groups)`);
   } catch (error) {
     console.error("[Cron] Payment reminders error:", error);
   }
@@ -55,6 +62,9 @@ async function runPaymentReminders() {
 
 async function sendReminder(invoice, daysUntilDue) {
   try {
+    if (["paid", "cancelled", "void"].includes(String(invoice.status || "").toLowerCase())) {
+      return;
+    }
     // Get notification settings
     const settings = await getNotificationSettings("invoice_due");
     if (!settings || !settings.enabled) {
@@ -153,7 +163,12 @@ async function sendEmailReminder(customer, invoice, daysUntilDue, recipients) {
 
 async function sendSMSReminder(customer, invoice, daysUntilDue, recipients) {
   try {
-    const message = `Payment Reminder: Invoice ${invoice.invoice_number} for ${invoice.total} is due in ${daysUntilDue} days. Please pay to avoid service interruption.`;
+    const baseUrl = process.env.APP_URL || process.env.PUBLIC_APP_URL || "http://localhost:5000";
+    const paymentUrl = `${baseUrl.replace(/\/$/, "")}/pay/${invoice.id}`;
+    const message =
+      daysUntilDue < 0
+        ? `OVERDUE: Invoice ${invoice.invoice_number} for Ksh ${invoice.total} was due ${Math.abs(daysUntilDue)} day(s) ago. Pay here: ${paymentUrl}`
+        : `Payment Reminder: Invoice ${invoice.invoice_number} for Ksh ${invoice.total} is due in ${daysUntilDue} days. Pay here: ${paymentUrl}`;
 
     const recipientList = recipients.split(",").map((r) => r.trim()).filter(Boolean);
     if (recipientList.length === 0 && customer.phone) {
