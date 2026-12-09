@@ -711,6 +711,30 @@ router.post("/ldap/test", adminOnly, async (req, res) => {
   }
 });
 
+// Send a test email through the configured SMTP provider (admin only).
+router.post("/test-email", adminOnly, async (req, res) => {
+  try {
+    const { sendEmail } = require("../services/email");
+    const to = String(req.body?.to || req.user?.email || "").trim();
+    if (!to || !/^\S+@\S+\.\S+$/.test(to)) {
+      return res.status(400).json({ error: "A valid recipient email is required" });
+    }
+    const sent = await sendEmail({
+      to,
+      subject: "Giraffe Billing email test",
+      html: "<p>This is a test email from Giraffe Billing. If you received it, OTP delivery is working.</p>",
+    });
+    if (!sent) {
+      return res.status(503).json({
+        error: "Email could not be sent. Check EMAIL_FROM and SMTP_* settings.",
+      });
+    }
+    res.json({ success: true, to });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Export the stores for use in other modules
 module.exports = router;
 module.exports.paymentGatewayStore = paymentGatewayStore;
