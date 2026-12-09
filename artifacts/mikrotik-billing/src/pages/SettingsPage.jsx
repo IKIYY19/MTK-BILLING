@@ -405,7 +405,18 @@ export function SettingsPage() {
       setTimeout(() => setMessage(null), 3000);
     } catch (error) {
       console.error("Failed to save settings:", error);
-      setMessage({ type: "error", text: "Failed to save settings" });
+      if (error.response?.data?.code === "SESSION_IDLE_TIMEOUT") {
+        setMessage({
+          type: "error",
+          text: "Your session expired. Sign in again and retry.",
+        });
+        window.location.assign("/login");
+        return;
+      }
+      setMessage({
+        type: "error",
+        text: error.response?.data?.error || error.message || "Failed to save settings",
+      });
     }
 
     setSaving(false);
