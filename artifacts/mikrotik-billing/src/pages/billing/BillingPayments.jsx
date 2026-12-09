@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import { Plus, DollarSign, X } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
+import { PageHeader } from '../../components/PageHeader';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Input } from '../../components/ui/input';
@@ -57,15 +58,18 @@ export function BillingPayments() {
 
   return (
     <div className="billing-page">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h2 className="text-2xl font-bold text-white gradient-text">Payments ({payments.length})</h2>
-          <p className="text-slate-400 mt-1">Total received: <span className="text-green-400 font-semibold">KES {totalReceived.toFixed(2)}</span></p>
-        </div>
-        <Button onClick={() => setShowForm(true)} className="btn-gradient-primary flex items-center gap-2">
-          <Plus className="w-5 h-5" /> Record Payment
-        </Button>
-      </div>
+      <PageHeader
+        icon={DollarSign}
+        title={`Payments (${payments.length})`}
+        subtitle={
+          <>Total received: <span className="font-semibold" style={{ color: 'var(--gradient-success)' }}>KES {totalReceived.toFixed(2)}</span></>
+        }
+        actions={
+          <Button onClick={() => setShowForm(true)} className="btn-gradient-primary flex items-center gap-2">
+            <Plus className="w-5 h-5" /> Record Payment
+          </Button>
+        }
+      />
 
       {payments.length === 0 ? (
         <div className="billing-list-empty">No payments recorded yet.</div>

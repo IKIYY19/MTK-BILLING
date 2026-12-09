@@ -10,6 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/ca
 import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { useToast } from '../../hooks/useToast';
+import { PageHeader } from '../../components/PageHeader';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -173,18 +174,20 @@ export function BillingInvoices() {
   return (
     <div className="billing-page">
       {/* Header */}
-      <div className="flex items-start justify-between mb-8">
-        <div>
-          <h2 className="text-2xl font-bold text-white gradient-text">Invoices ({invoices.length})</h2>
-          <p className="text-slate-400 mt-1">
-            Outstanding: <span className="text-amber-400 font-semibold">{fmt(totalOutstanding)}</span>
+      <PageHeader
+        icon={Receipt}
+        title={`Invoices (${invoices.length})`}
+        subtitle={
+          <>
+            Outstanding: <span className="font-semibold" style={{ color: 'var(--accent-amber)' }}>{fmt(totalOutstanding)}</span>
             {overdueCount > 0 && (
-              <span className="ml-3 text-red-400">
+              <span className="ml-3" style={{ color: 'var(--accent-rose)' }}>
                 · <AlertTriangle className="inline w-3 h-3 mb-0.5" /> {overdueCount} overdue
               </span>
             )}
-          </p>
-        </div>
+          </>
+        }
+        actions={
         <div className="flex gap-2 flex-wrap justify-end">
           <Button variant="outline" size="sm" onClick={() => setShowBulk(true)} className="flex items-center gap-2">
             <CheckSquare className="w-4 h-4" /> Bulk Generate
@@ -199,7 +202,8 @@ export function BillingInvoices() {
             <Receipt className="w-4 h-4" /> New Invoice
           </Button>
         </div>
-      </div>
+        }
+      />
 
       {/* Filter Tabs */}
       <div className="flex gap-2 mb-6">

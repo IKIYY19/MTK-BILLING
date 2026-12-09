@@ -5,6 +5,7 @@ import {
   RefreshCw, Wifi, Users, CheckCircle2, AlertTriangle,
 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
+import { PageHeader } from '../../components/PageHeader';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -130,16 +131,11 @@ export function BillingPlans() {
       <div className="absolute inset-0 bg-mesh" />
       <div className="absolute inset-0 bg-noise" />
 
-      <header className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-7">
-        <div>
-          <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-yellow-400 flex items-center justify-center text-zinc-950 shadow-lg shadow-yellow-500/20">
-              <Tag className="w-5 h-5" />
-            </div>
-            Service Plans <span className="text-zinc-500 text-lg font-normal">({plans.length})</span>
-          </h1>
-          <p className="text-zinc-400 mt-1">Speeds, validity and pricing — pushed instantly to subscribers.</p>
-        </div>
+      <PageHeader
+        icon={Tag}
+        title={`Service Plans (${plans.length})`}
+        subtitle="Speeds, validity and pricing — pushed instantly to subscribers."
+        actions={
         <div className="flex items-center gap-3">
           <label className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
@@ -158,7 +154,8 @@ export function BillingPlans() {
             <Plus className="w-4 h-4" /> Add plan
           </button>
         </div>
-      </header>
+        }
+      />
 
       {visible.length === 0 ? (
         <div className="relative glass rounded-2xl p-16 text-center">

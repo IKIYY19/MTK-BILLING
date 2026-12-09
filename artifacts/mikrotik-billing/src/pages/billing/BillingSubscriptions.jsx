@@ -20,6 +20,7 @@ import {
   Send,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
+import { PageHeader } from "../../components/PageHeader";
 import { Button } from "../../components/ui/button";
 import {
   Card,
@@ -249,22 +250,16 @@ export function BillingSubscriptions() {
 
   return (
     <div className="billing-page">
-      <div className="flex justify-between items-center mb-8">
-        <div>
-          <h2 className="text-2xl font-bold text-white gradient-text">
-            Subscriptions ({subs.length})
-          </h2>
-          <p className="text-slate-400 mt-1">
-            Manage customer subscriptions and plans
-          </p>
-        </div>
-        <Button
-          onClick={() => setShowForm(true)}
-          className="btn-gradient-primary flex items-center gap-2"
-        >
-          <Plus className="w-5 h-5" /> New Subscription
-        </Button>
-      </div>
+      <PageHeader
+        icon={CalendarClock}
+        title={`Subscriptions (${subs.length})`}
+        subtitle="Manage customer subscriptions and plans"
+        actions={
+          <Button onClick={() => setShowForm(true)} className="btn-gradient-primary flex items-center gap-2">
+            <Plus className="w-5 h-5" /> New Subscription
+          </Button>
+        }
+      />
 
       {subs.length === 0 ? (
         <div className="billing-list-empty">No subscriptions yet. Create your first subscription.</div>
