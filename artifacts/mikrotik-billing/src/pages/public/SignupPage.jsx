@@ -34,6 +34,14 @@ export function SignupPage() {
   const [verifying, setVerifying] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [branding, setBranding] = useState({ company_name: "GIRAFFE NETWORKS", logo_url: "" });
+
+  useEffect(() => {
+    axios
+      .get(`${API}/public/tenant-branding`)
+      .then(({ data }) => setBranding(data))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const verifyEmail = new URLSearchParams(window.location.search).get("verify");
@@ -196,8 +204,18 @@ export function SignupPage() {
   );
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+    <div className="relative min-h-screen bg-gradient-to-br from-zinc-900 via-zinc-900 to-zinc-800 flex items-center justify-center p-4">
+      {branding.logo_url && (
+        <div className="absolute inset-0 overflow-hidden pointer-events-none flex items-center justify-center">
+          <img
+            src={branding.logo_url}
+            alt=""
+            aria-hidden="true"
+            className="w-[90%] max-w-[900px] opacity-[0.09] object-contain"
+          />
+        </div>
+      )}
+      <div className="w-full max-w-md relative z-10">
         <div className="text-center mb-8">
           <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-blue-500 to-violet-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
             <Wifi className="w-8 h-8 text-white" />

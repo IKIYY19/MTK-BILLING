@@ -161,12 +161,22 @@ export default function LoginPage() {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-6"
+      className="relative min-h-screen flex items-center justify-center p-6"
       style={{
         background: `radial-gradient(ellipse at 50% 0%, ${secondary} 0%, #0f1117 50%, #0a0a0f 100%)`,
       }}
     >
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
+        {branding.logo_url && (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <img
+              src={branding.logo_url}
+              alt=""
+              aria-hidden="true"
+              className="w-[85%] max-w-[1000px] opacity-[0.10] object-contain"
+            />
+          </div>
+        )}
         <div
           className="absolute -top-40 -right-40 w-96 h-96 rounded-full blur-[120px]"
           style={{ backgroundColor: `${primary}12` }}
