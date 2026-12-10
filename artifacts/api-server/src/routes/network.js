@@ -75,13 +75,18 @@ async function listConnections(connectionId) {
 // Get PPPoE secrets
 router.get('/pppoe/secrets', async (req, res) => {
   try {
-    const { connection_id } = req.query;
+    const { connection_id, force } = req.query;
     const rows = [];
     for (const device of await listConnections(connection_id)) {
-      const result = await getFromMikrotik(
-        device,
-        '/ppp/secret',
-        '.id,name,password,service,profile,disabled,comment',
+      if (device.is_online === false && force !== '1') {continue;}
+      const result = await withRouterTimeout(
+        getFromMikrotik(
+          device,
+          '/ppp/secret',
+          '.id,name,password,service,profile,disabled,comment',
+        ),
+        4000,
+        [],
       ).catch(() => []);
       for (const row of (Array.isArray(result) ? result : [])) {
         rows.push({ ...row, connection_id: device.id, router_name: device.name });
@@ -177,13 +182,18 @@ router.post('/pppoe/secrets/:name/toggle', async (req, res) => {
 // Get PPPoE profiles
 router.get('/pppoe/profiles', async (req, res) => {
   try {
-    const { connection_id } = req.query;
+    const { connection_id, force } = req.query;
     const rows = [];
     for (const device of await listConnections(connection_id)) {
-      const result = await getFromMikrotik(
-        device,
-        '/ppp/profile',
-        '.id,name,rate-limit,local-address,remote-address,dns-server,only-one,comment',
+      if (device.is_online === false && force !== '1') {continue;}
+      const result = await withRouterTimeout(
+        getFromMikrotik(
+          device,
+          '/ppp/profile',
+          '.id,name,rate-limit,local-address,remote-address,dns-server,only-one,comment',
+        ),
+        4000,
+        [],
       ).catch(() => []);
       for (const row of (Array.isArray(result) ? result : [])) {
         rows.push({ ...row, connection_id: device.id, router_name: device.name });
@@ -251,13 +261,18 @@ router.delete('/pppoe/profiles/:name', async (req, res) => {
 // Get PPPoE active sessions
 router.get('/pppoe/active', async (req, res) => {
   try {
-    const { connection_id } = req.query;
+    const { connection_id, force } = req.query;
     const rows = [];
     for (const device of await listConnections(connection_id)) {
-      const result = await getFromMikrotik(
-        device,
-        '/ppp/active',
-        '.id,name,address,uptime,encoding,comment,caller-id',
+      if (device.is_online === false && force !== '1') {continue;}
+      const result = await withRouterTimeout(
+        getFromMikrotik(
+          device,
+          '/ppp/active',
+          '.id,name,address,uptime,encoding,comment,caller-id',
+        ),
+        4000,
+        [],
       ).catch(() => []);
       for (const row of (Array.isArray(result) ? result : [])) {
         rows.push({

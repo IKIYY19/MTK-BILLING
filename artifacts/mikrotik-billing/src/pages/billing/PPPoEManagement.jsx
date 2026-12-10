@@ -263,13 +263,17 @@ export function PPPoEManagement() {
   const [editingProfile, setEditingProfile] = useState(null);
   const [selectedConnection, setSelectedConnection] = useState('');
 
-  const fetchData = async () => {
+  const fetchData = async (force = false) => {
     setLoading(true);
     try {
+      const params = new URLSearchParams();
+      if (selectedConnection) {params.set('connection_id', selectedConnection);}
+      if (force) {params.set('force', '1');}
+      const query = params.toString() ? `?${params.toString()}` : '';
       const [secretsRes, profilesRes, activeRes, connRes] = await Promise.all([
-        axios.get(`${API}/pppoe/secrets${selectedConnection ? `?connection_id=${selectedConnection}` : ''}`).catch(() => ({ data: [] })),
-        axios.get(`${API}/pppoe/profiles${selectedConnection ? `?connection_id=${selectedConnection}` : ''}`).catch(() => ({ data: [] })),
-        axios.get(`${API}/pppoe/active${selectedConnection ? `?connection_id=${selectedConnection}` : ''}`).catch(() => ({ data: [] })),
+        axios.get(`${API}/pppoe/secrets${query}`).catch(() => ({ data: [] })),
+        axios.get(`${API}/pppoe/profiles${query}`).catch(() => ({ data: [] })),
+        axios.get(`${API}/pppoe/active${query}`).catch(() => ({ data: [] })),
         axios.get(`${API}/mikrotik`).catch(() => ({ data: [] })),
       ]);
       setSecrets(Array.isArray(secretsRes.data) ? secretsRes.data : []);
@@ -397,7 +401,7 @@ export function PPPoEManagement() {
             <option value="">All Routers</option>
             {connections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <button onClick={fetchData} className="btn-ghost">
+          <button onClick={() => fetchData(true)} className="btn-ghost">
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
