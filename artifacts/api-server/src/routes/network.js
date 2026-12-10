@@ -1042,10 +1042,12 @@ router.get('/network/management/dashboard', async (req, res) => {
       if (!uptimeStr) return 0;
       const str = String(uptimeStr);
       let totalSeconds = 0;
+      const weeksMatch = str.match(/(\d+)w/);
       const daysMatch = str.match(/(\d+)d/);
       const hoursMatch = str.match(/(\d+)h/);
       const minsMatch = str.match(/(\d+)m/);
       const secsMatch = str.match(/(\d+)s/);
+      if (weeksMatch) totalSeconds += parseInt(weeksMatch[1]) * 604800;
       if (daysMatch) totalSeconds += parseInt(daysMatch[1]) * 86400;
       if (hoursMatch) totalSeconds += parseInt(hoursMatch[1]) * 3600;
       if (minsMatch) totalSeconds += parseInt(minsMatch[1]) * 60;
@@ -1113,15 +1115,27 @@ router.get('/network/management/dashboard', async (req, res) => {
         continue;
       }
 
+      let resource = null;
       try {
         const resources = await withRouterTimeout(
-          routerConnectionManager.executeCommand(device, '/system/resource/print'),
+          routerConnectionManager.print(
+            device,
+            '/system/resource',
+            '.id,uptime,version,architecture-name,board-name,cpu-load,total-memory,free-memory',
+          ),
+          8000,
+          null,
         );
-        const resource = Array.isArray(resources) ? resources[0] || {} : {};
-        const cpuLoad = parseFloat(resource['cpu-load'] || 0);
+        resource = Array.isArray(resources) ? resources[0] || null : null;
+      } catch (e) {
+        resource = null;
+      }
+
+      if (resource) {
+        const cpuLoad = parseFloat(String(resource['cpu-load'] || '0').replace(/[^\d.]/g, '')) || 0;
         const totalMem = parseBytes(resource['total-memory']);
         const freeMem = parseBytes(resource['free-memory']);
-        const memUsed = totalMem - freeMem;
+        const memUsed = Math.max(0, totalMem - freeMem);
         const memPercent = totalMem > 0 ? Math.round((memUsed / totalMem) * 100) : 0;
         const uptimeSecs = parseUptime(resource.uptime);
 
@@ -1135,12 +1149,20 @@ router.get('/network/management/dashboard', async (req, res) => {
         routerEntry.version = resource.version || resource['software-id'] || '';
         routerEntry.architecture = resource['architecture-name'] || resource.architecture || '';
         routerEntry.board = resource['board-name'] || '';
+      } else {
+        // The live query failed or timed out. Never report fabricated zeros:
+        // fall back to the last known connectivity state and mark data stale.
+        routerEntry.status = conn.is_online ? 'online' : 'offline';
+        routerEntry.stale = true;
+        dashboard.errors.push(`Router ${routerEntry.name}: resource query failed or timed out`);
+      }
 
-        // Get PPPoE active count from this router
-        try {
-          const pppoeActive = await withRouterTimeout(
-            routerConnectionManager.print(device, '/ppp/active'),
-          );
+      // Get PPPoE active count from this router
+      try {
+        const pppoeActive = await withRouterTimeout(
+          routerConnectionManager.print(device, '/ppp/active'),
+          8000,
+        );
           const sessions = Array.isArray(pppoeActive) ? pppoeActive : [];
           routerEntry.activePPPoE = sessions.length;
 
@@ -1177,9 +1199,6 @@ router.get('/network/management/dashboard', async (req, res) => {
         } catch (e) {
           // PPPoE query may fail on some routers
         }
-      } catch (e) {
-        // Router unreachable — stays offline
-      }
 
       dashboard.routers.push(routerEntry);
     }

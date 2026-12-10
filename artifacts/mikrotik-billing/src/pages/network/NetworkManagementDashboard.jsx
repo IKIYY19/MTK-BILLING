@@ -146,6 +146,12 @@ function RouterHealthCard({ router, live }) {
           <StatusBadge status={router.status} />
         </div>
 
+        {router.stale && (
+          <div className="text-[11px] rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300 px-2.5 py-1.5">
+            Live metrics unavailable — showing last known status only
+          </div>
+        )}
+
         {router.status === 'online' ? (
           <div className="space-y-3">
             {/* CPU */}
