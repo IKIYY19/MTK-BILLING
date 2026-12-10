@@ -17,6 +17,7 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useToast } from "../hooks/useToast";
+import { PageHeader } from "../components/PageHeader";
 import { getToken } from "../lib/auth";
 
 const API = import.meta.env.VITE_API_URL || "/api";
@@ -740,23 +741,20 @@ export function UserManagement() {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">User Management</h1>
-          <p className="text-sm text-zinc-500 mt-1">
-            Manage users, roles, and permissions
-          </p>
-        </div>
-        <button
-          onClick={() => setShowCreateModal(true)}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-500 text-sm font-medium"
-        >
-          <UserPlus className="w-4 h-4" />
-          Add User
-        </button>
-      </div>
+    <div className="ui-page max-w-7xl">
+      <PageHeader
+        icon={Users}
+        title="User Management"
+        subtitle="Manage users, roles, and permissions"
+        actions={
+          <button
+            onClick={() => setShowCreateModal(true)}
+            className="ui-btn ui-btn-primary"
+          >
+            <UserPlus className="w-4 h-4" /> Add User
+          </button>
+        }
+      />
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

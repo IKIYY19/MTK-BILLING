@@ -27,6 +27,7 @@ import { Label } from "../components/ui/label";
 
 import "./auditLogs.css";
 import { useToast } from "../hooks/useToast";
+import { PageHeader } from "../components/PageHeader";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
@@ -254,30 +255,18 @@ export function AuditLogs() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
-    <div className="audit-page p-6 max-w-7xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Shield className="w-6 h-6 text-blue-400" />
-            Audit Logs
-          </h1>
-          <p className="text-zinc-400 text-sm mt-1">
-            Track all authentication and billing events across the platform
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchLogs}
-          disabled={loading}
-        >
-          <RefreshCw
-            className={`w-3 h-3 mr-1 ${loading ? "animate-spin" : ""}`}
-          />
-          Refresh
-        </Button>
-      </div>
+    <div className="ui-page audit-page max-w-7xl">
+      <PageHeader
+        icon={Shield}
+        title="Audit Logs"
+        subtitle="Track all authentication and billing events across the platform"
+        actions={
+          <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
+            <RefreshCw className={`w-3 h-3 mr-1 ${loading ? "animate-spin" : ""}`} />
+            Refresh
+          </Button>
+        }
+      />
 
       {storageMode === "memory" && (
         <Card className="mb-6 border-amber-500/20 bg-amber-500/5">

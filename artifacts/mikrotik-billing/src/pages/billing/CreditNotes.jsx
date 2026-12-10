@@ -5,6 +5,7 @@ import { useToastStore } from "../../stores/toastStore";
 import { getToken } from "../../lib/auth";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../../components/ui/card";
 import { Button } from "../../components/ui/button";
+import { PageHeader } from "../../components/PageHeader";
 import { Input } from "../../components/ui/input";
 import { Label } from "../../components/ui/label";
 
@@ -97,17 +98,18 @@ export default function CreditNotes() {
   if (loading) {return <div className="flex items-center justify-center h-64"><Loader2 className="w-8 h-8 animate-spin text-zinc-400" /></div>;}
 
   return (
-    <div className="p-6 max-w-5xl mx-auto space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-white">Credit Notes</h1>
-          <p className="text-zinc-400 text-sm mt-1">Issue refunds and credit adjustments</p>
-        </div>
-        <Button onClick={() => setShowForm(!showForm)} className="gap-2">
-          {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-          {showForm ? "Cancel" : "Issue Credit Note"}
-        </Button>
-      </div>
+    <div className="ui-page max-w-5xl">
+      <PageHeader
+        icon={FileText}
+        title="Credit Notes"
+        subtitle="Issue refunds and credit adjustments"
+        actions={
+          <Button onClick={() => setShowForm(!showForm)} className="gap-2">
+            {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {showForm ? "Cancel" : "Issue Credit Note"}
+          </Button>
+        }
+      />
 
       {showForm && (
       <Card className="surface-card">

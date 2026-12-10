@@ -6,6 +6,7 @@ import {
   AlertTriangle, Clock, ArrowRight, Activity, Plus, UserPlus, Receipt
 } from 'lucide-react';
 import { Button } from '../../components/ui/button';
+import { PageHeader } from '../../components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 
 const API = import.meta.env.VITE_API_URL || '/api';
@@ -117,11 +118,11 @@ export function BillingDashboard() {
 
   return (
     <div className="billing-page">
-      {/* Header */}
-      <div className="mb-8">
-        <h2 className="text-2xl font-bold text-white gradient-text">Billing Dashboard</h2>
-        <p className="text-slate-400 mt-1">Manage customers, invoices, payments and revenue</p>
-      </div>
+      <PageHeader
+        icon={DollarSign}
+        title="Billing Dashboard"
+        subtitle="Manage customers, invoices, payments and revenue"
+      />
 
       {/* Stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">

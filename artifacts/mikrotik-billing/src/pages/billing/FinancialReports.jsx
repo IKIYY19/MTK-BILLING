@@ -3,6 +3,7 @@ import axios from 'axios';
 import { FileText, DollarSign, TrendingUp, AlertTriangle, Download, Users, Calendar, Filter, X } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
 import { Button } from '../../components/ui/button';
+import { PageHeader } from '../../components/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 
 const API = import.meta.env.VITE_API_URL || '/api';
@@ -80,8 +81,8 @@ export function FinancialReports() {
   ];
 
   return (
-    <div className="p-8">
-      <h2 className="text-2xl font-bold text-white gradient-text mb-6">Financial Reports</h2>
+    <div className="ui-page">
+      <PageHeader icon={FileText} title="Financial Reports" />
 
       {/* Tabs */}
       <div className="flex gap-2 mb-6 flex-wrap">

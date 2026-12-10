@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
 import { Button } from '../../components/ui/button';
+import { PageHeader } from '../../components/PageHeader';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 
@@ -362,23 +363,18 @@ export function NetworkManagementDashboard() {
     : [];
 
   return (
-    <div className="p-8 animate-fade-in">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h2 className="text-2xl font-bold text-white gradient-text">Network Management</h2>
-          <p className="text-slate-400 mt-1">Unified view of routers, IP pools, PPPoE sessions, and RADIUS NAS</p>
-        </div>
-        <Button
-          onClick={fetchData}
-          disabled={refreshing}
-          variant="outline"
-          className="flex items-center gap-2"
-        >
-          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-          {refreshing ? 'Refreshing...' : 'Refresh'}
-        </Button>
-      </div>
+    <div className="ui-page animate-fade-in">
+      <PageHeader
+        icon={Network}
+        title="Network Management"
+        subtitle="Unified view of routers, IP pools, PPPoE sessions, and RADIUS NAS"
+        actions={
+          <Button onClick={fetchData} disabled={refreshing} variant="outline" className="flex items-center gap-2">
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Refreshing...' : 'Refresh'}
+          </Button>
+        }
+      />
 
       {/* Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4 mb-8">
