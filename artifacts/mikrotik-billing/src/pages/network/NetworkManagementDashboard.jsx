@@ -279,11 +279,14 @@ export function NetworkManagementDashboard() {
   const [error, setError] = useState(null);
   const [traffic, setTraffic] = useState(null);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (force = false) => {
     try {
       setRefreshing(true);
+      const url = force
+        ? `${API}/network/management/dashboard?force=1`
+        : `${API}/network/management/dashboard`;
       const [res, trafficRes] = await Promise.all([
-        getWithRetry(`${API}/network/management/dashboard`),
+        getWithRetry(url, 2),
         axios.get(`${API}/network/realtime`).catch(() => ({ data: null })),
       ]);
       setData(res.data);
@@ -330,7 +333,7 @@ export function NetworkManagementDashboard() {
         <AlertTriangle className="w-12 h-12 text-amber-400 mb-4" />
         <h3 className="text-lg font-semibold text-white mb-2">Failed to Load Dashboard</h3>
         <p className="text-zinc-400 mb-4">{error}</p>
-        <Button onClick={fetchData} variant="outline" className="flex items-center gap-2">
+        <Button onClick={() => fetchData(true)} variant="outline" className="flex items-center gap-2">
           <RefreshCw className="w-4 h-4" /> Retry
         </Button>
       </div>
@@ -375,7 +378,7 @@ export function NetworkManagementDashboard() {
         title="Network Management"
         subtitle="Unified view of routers, IP pools, PPPoE sessions, and RADIUS NAS"
         actions={
-          <Button onClick={fetchData} disabled={refreshing} variant="outline" className="flex items-center gap-2">
+          <Button onClick={() => fetchData(true)} disabled={refreshing} variant="outline" className="flex items-center gap-2">
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Refreshing...' : 'Refresh'}
           </Button>

@@ -9,6 +9,11 @@ const { parseUptime, getOnlineStatus } = require('../services/onlineStatus');
 const billingData = require('../services/billingData');
 const realtimeTraffic = require('../services/realtimeTraffic');
 
+// Short server-side cache: the dashboard polls every 30s, and RouterOS calls
+// can be slow. Cache the assembled payload for 15s (bypass with ?force=1).
+let managementDashboardCache = { at: 0, data: null };
+const MANAGEMENT_CACHE_MS = 15 * 1000;
+
 // Live RX/TX rates sampled from RouterOS counters (not cumulative byte totals).
 router.get('/network/realtime', async (req, res) => {
   res.set('Cache-Control', 'no-store');
@@ -1007,6 +1012,14 @@ function withRouterTimeout(promise, ms = 3000, fallback = []) {
 
 router.get('/network/management/dashboard', async (req, res) => {
   try {
+    const force = req.query.force === '1';
+    if (
+      !force &&
+      managementDashboardCache.data &&
+      Date.now() - managementDashboardCache.at < MANAGEMENT_CACHE_MS
+    ) {
+      return res.json(managementDashboardCache.data);
+    }
     const db = global.db || require('../db/memory');
     const dashboard = {
       routers: [],
@@ -1115,21 +1128,34 @@ router.get('/network/management/dashboard', async (req, res) => {
         continue;
       }
 
-      let resource = null;
-      try {
-        const resources = await withRouterTimeout(
+      // If the connectivity service already knows the router is down, skip
+      // slow RouterOS calls entirely. A manual refresh (?force=1) overrides it.
+      if (conn.is_online === false && !force) {
+        routerEntry.status = 'offline';
+        routerEntry.stale = true;
+        dashboard.errors.push(`Router ${routerEntry.name}: last known offline, live queries skipped`);
+        dashboard.routers.push(routerEntry);
+        continue;
+      }
+
+      // Resource and PPPoE queries are independent — run them together.
+      const [resources, pppoeActive] = await Promise.all([
+        withRouterTimeout(
           routerConnectionManager.print(
             device,
             '/system/resource',
             '.id,uptime,version,architecture-name,board-name,cpu-load,total-memory,free-memory',
           ),
-          8000,
+          5000,
           null,
-        );
-        resource = Array.isArray(resources) ? resources[0] || null : null;
-      } catch (e) {
-        resource = null;
-      }
+        ).catch(() => null),
+        withRouterTimeout(
+          routerConnectionManager.print(device, '/ppp/active'),
+          5000,
+          null,
+        ).catch(() => null),
+      ]);
+      const resource = Array.isArray(resources) ? resources[0] || null : null;
 
       if (resource) {
         const cpuLoad = parseFloat(String(resource['cpu-load'] || '0').replace(/[^\d.]/g, '')) || 0;
@@ -1150,55 +1176,40 @@ router.get('/network/management/dashboard', async (req, res) => {
         routerEntry.architecture = resource['architecture-name'] || resource.architecture || '';
         routerEntry.board = resource['board-name'] || '';
       } else {
-        // The live query failed or timed out. Never report fabricated zeros:
-        // fall back to the last known connectivity state and mark data stale.
         routerEntry.status = conn.is_online ? 'online' : 'offline';
         routerEntry.stale = true;
         dashboard.errors.push(`Router ${routerEntry.name}: resource query failed or timed out`);
       }
 
-      // Get PPPoE active count from this router
-      try {
-        const pppoeActive = await withRouterTimeout(
-          routerConnectionManager.print(device, '/ppp/active'),
-          8000,
-        );
-          const sessions = Array.isArray(pppoeActive) ? pppoeActive : [];
-          routerEntry.activePPPoE = sessions.length;
-
-          // Aggregate bandwidth from active sessions
-          let bwIn = 0, bwOut = 0;
-          for (const s of sessions) {
-            bwIn += parseBytes(s['bytes-in'] || s.bytes_in);
-            bwOut += parseBytes(s['bytes-out'] || s.bytes_out);
-          }
-          routerEntry.bandwidthIn = bwIn;
-          routerEntry.bandwidthOut = bwOut;
-
-          // Add sessions to the global list
-          for (const s of sessions) {
-            dashboard.pppoeSessions.sessions.push({
-              id: s['.id'] || s.id || s.name,
-              username: s.name || s.username || '',
-              ip_address: s.address || '',
-              caller_id: s['caller-id'] || '',
-              uptime: s.uptime || '',
-              bytes_in: parseBytes(s['bytes-in'] || s.bytes_in),
-              bytes_out: parseBytes(s['bytes-out'] || s.bytes_out),
-              router_id: conn.id,
-              router_name: conn.name || conn.host,
-            });
-          }
-          dashboard.pppoeSessions.byRouter[conn.id] = {
-            name: conn.name || conn.host,
-            count: sessions.length,
-            bandwidthIn: bwIn,
-            bandwidthOut: bwOut,
-          };
-          dashboard.pppoeSessions.total += sessions.length;
-        } catch (e) {
-          // PPPoE query may fail on some routers
-        }
+      const sessions = Array.isArray(pppoeActive) ? pppoeActive : [];
+      routerEntry.activePPPoE = sessions.length;
+      let bwIn = 0, bwOut = 0;
+      for (const s of sessions) {
+        bwIn += parseBytes(s['bytes-in'] || s.bytes_in);
+        bwOut += parseBytes(s['bytes-out'] || s.bytes_out);
+      }
+      routerEntry.bandwidthIn = bwIn;
+      routerEntry.bandwidthOut = bwOut;
+      for (const s of sessions) {
+        dashboard.pppoeSessions.sessions.push({
+          id: s['.id'] || s.id || s.name,
+          username: s.name || s.username || '',
+          ip_address: s.address || '',
+          caller_id: s['caller-id'] || '',
+          uptime: s.uptime || '',
+          bytes_in: parseBytes(s['bytes-in'] || s.bytes_in),
+          bytes_out: parseBytes(s['bytes-out'] || s.bytes_out),
+          router_id: conn.id,
+          router_name: conn.name || conn.host,
+        });
+      }
+      dashboard.pppoeSessions.byRouter[conn.id] = {
+        name: conn.name || conn.host,
+        count: sessions.length,
+        bandwidthIn: bwIn,
+        bandwidthOut: bwOut,
+      };
+      dashboard.pppoeSessions.total += sessions.length;
 
       dashboard.routers.push(routerEntry);
     }
@@ -1300,6 +1311,8 @@ router.get('/network/management/dashboard', async (req, res) => {
       console.warn('[NetDashboard] NAS query failed:', e.message);
     }
 
+    managementDashboardCache = { at: Date.now(), data: dashboard };
+    res.set('Cache-Control', 'no-store');
     res.json(dashboard);
   } catch (e) {
     console.error('[NetDashboard] Error:', e.message);
