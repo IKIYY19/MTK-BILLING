@@ -48,12 +48,21 @@ async function executeCommand(device, command, args = {}) {
   }
 }
 
-// Helper: get all from MikroTik path
-async function getFromMikrotik(device, path, proplist = '.id,name,comment,disabled') {
+// Helper: get all from MikroTik path. Skip routers already known to be offline
+// and cap the wait so a dead router can never stall a page load.
+async function getFromMikrotik(device, path, proplist = '.id,name,comment,disabled', force = false) {
+  if (device && typeof device === 'object' && device.is_online === false && !force) {
+    return [];
+  }
   try {
-    return await routerConnectionManager.executeCommand(device, path + '/print', { 
-      '.proplist': proplist
-    });
+    const result = await withRouterTimeout(
+      routerConnectionManager.executeCommand(device, path + '/print', {
+        '.proplist': proplist,
+      }),
+      4000,
+      [],
+    );
+    return Array.isArray(result) ? result : [];
   } catch (error) {
     console.error(`MikroTik get error: ${error.message}`);
     return [];
@@ -84,6 +93,7 @@ router.get('/pppoe/secrets', async (req, res) => {
           device,
           '/ppp/secret',
           '.id,name,password,service,profile,disabled,comment',
+          force === '1',
         ),
         4000,
         [],
@@ -191,6 +201,7 @@ router.get('/pppoe/profiles', async (req, res) => {
           device,
           '/ppp/profile',
           '.id,name,rate-limit,local-address,remote-address,dns-server,only-one,comment',
+          force === '1',
         ),
         4000,
         [],
@@ -270,6 +281,7 @@ router.get('/pppoe/active', async (req, res) => {
           device,
           '/ppp/active',
           '.id,name,address,uptime,encoding,comment,caller-id',
+          force === '1',
         ),
         4000,
         [],

@@ -127,26 +127,27 @@ async function getRouter(routerId, tenantId) {
  * Fall back to the router's own hotspot address and build the login URL here.
  */
 async function resolveHotspotGateway(routerId) {
-  const manager = require("./routerConnectionManager");
-  const servers = await manager.print(
-    routerId,
-    "/ip/hotspot",
-    "name,interface,profile,disabled,invalid,ip-of-dns-name",
-  );
+  const routerRead = require("./routerRead");
+  const [servers, profiles] = await Promise.all([
+    routerRead.read(
+      routerId,
+      "/ip/hotspot",
+      "name,interface,profile,disabled,invalid,ip-of-dns-name",
+    ),
+    routerRead.read(routerId, "/ip/hotspot/profile", "name,hotspot-address"),
+  ]);
   const server =
     servers.find((entry) => entry.disabled === "false" && entry.invalid === "false") ||
     servers.find((entry) => entry.invalid === "false");
   let gateway = server ? parsePrivateIpv4(server["ip-of-dns-name"]) : null;
 
   if (server && server.profile) {
-    const profiles = await manager.print(routerId, "/ip/hotspot/profile", "name,hotspot-address");
     const profile = profiles.find((entry) => entry.name === server.profile);
     if (profile) {
       gateway = parsePrivateIpv4(profile["hotspot-address"]) || gateway;
     }
   }
   if (!gateway) {
-    const profiles = await manager.print(routerId, "/ip/hotspot/profile", "name,hotspot-address");
     const usable = profiles.find(
       (entry) => parsePrivateIpv4(entry["hotspot-address"]) &&
         String(entry["hotspot-address"]) !== "0.0.0.0",

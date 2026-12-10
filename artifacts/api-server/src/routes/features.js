@@ -200,6 +200,8 @@ router.post("/vouchers/redeem", async (req, res) => {
 // ═══════════════════════════════════════
 router.get("/monitoring/dashboard", async (req, res) => {
   try {
+    const force = req.query.force === "1";
+    const routerRead = require("../services/routerRead");
     // Get all MikroTik connections
     const db = global.db || require("../db/memory");
     let connections = [];
@@ -278,14 +280,15 @@ router.get("/monitoring/dashboard", async (req, res) => {
         const routerConnectionManager = require("../services/routerConnectionManager");
 
         // Get real router resources and PPPoE active sessions from MikroTik
-        const resources = await routerConnectionManager.executeCommand(
-          device,
-          "/system/resource/print",
-        );
-        const pppoeActive = await routerConnectionManager.print(
-          device,
-          "/ppp/active",
-        );
+        const [resources, pppoeActive] = await Promise.all([
+          routerRead.read(
+            device,
+            "/system/resource",
+            "uptime,version,cpu-load,total-memory,free-memory",
+            force,
+          ),
+          routerRead.read(device, "/ppp/active", null, force),
+        ]);
 
         const resource = Array.isArray(resources) ? resources[0] || {} : {};
         const cpuUsage = parseFloat(resource["cpu-load"] || 0);

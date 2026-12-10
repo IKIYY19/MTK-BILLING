@@ -582,10 +582,10 @@ router.post('/alerts/:id/resolve', async (req, res) => {
 router.get('/:id/ppp-secrets', async (req, res) => {
   try {
     const { id } = req.params;
-    const routerConnectionManager = require('../services/routerConnectionManager');
-    
+    const routerRead = require('../services/routerRead');
+
     // Fetch PPP secrets
-    const secrets = await routerConnectionManager.print(id, '/ppp/secret');
+    const secrets = await routerRead.read(id, '/ppp/secret', null, req.query.force === '1');
     
     // Format the response
     const users = secrets.map(secret => ({
@@ -610,10 +610,10 @@ router.get('/:id/ppp-secrets', async (req, res) => {
 router.get('/:id/hotspot-users', async (req, res) => {
   try {
     const { id } = req.params;
-    const routerConnectionManager = require('../services/routerConnectionManager');
-    
+    const routerRead = require('../services/routerRead');
+
     // Fetch Hotspot users
-    const users = await routerConnectionManager.print(id, '/ip/hotspot/user');
+    const users = await routerRead.read(id, '/ip/hotspot/user', null, req.query.force === '1');
     
     // Format the response
     const hotspotUsers = users.map(user => ({

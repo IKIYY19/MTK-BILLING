@@ -198,17 +198,21 @@ router.get('/snmp/:connection_id', async (req, res) => {
   } catch (e) {
     logger.warn('SNMP poll failed, falling back to API data', { error: e.message });
     try {
-      const manager = require('../services/routerConnectionManager');
-      const interfaces = await manager.print(
-        req.params.connection_id,
-        '/interface',
-        '.id,name,type,running,rx-byte,tx-byte,rx-packet,tx-packet,comment',
-      );
-      const resource = await manager.print(
-        req.params.connection_id,
-        '/system/resource',
-        'name,version,uptime,cpu-load,total-memory,free-memory',
-      );
+      const routerRead = require('../services/routerRead');
+      const [interfaces, resource] = await Promise.all([
+        routerRead.read(
+          req.params.connection_id,
+          '/interface',
+          '.id,name,type,running,rx-byte,tx-byte,rx-packet,tx-packet,comment',
+          req.query.force === '1',
+        ),
+        routerRead.read(
+          req.params.connection_id,
+          '/system/resource',
+          'name,version,uptime,cpu-load,total-memory,free-memory',
+          req.query.force === '1',
+        ),
+      ]);
       return res.json({
         connection_id: req.params.connection_id,
         source: 'api-fallback',
