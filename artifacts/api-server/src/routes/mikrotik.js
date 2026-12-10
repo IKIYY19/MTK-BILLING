@@ -4,7 +4,7 @@ const db = global.db || require('../db/memory');
 const { v4: uuidv4 } = require('uuid');
 const billing = require('../services/billingData');
 const { encrypt, decrypt } = require('../utils/encryption');
-const { requirePermission } = require('../middleware/auth');
+const { requirePermission, requireRole, ROLES } = require('../middleware/auth');
 
 function toSafeConnection(connection) {
   if (!connection) {return null;}
@@ -404,6 +404,29 @@ router.post('/push', async (req, res) => {
 });
 
 // Delete connection
+// Temporary diagnostic: inspect raw RouterOS print output
+router.post('/:id/debug-print', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    const path = String(req.body?.path || '/system/resource');
+    const proplist = req.body?.proplist || null;
+    const plainPath = String(req.body?.plain_path || '');
+    const device = req.params.id;
+    let result;
+    let error = null;
+    try {
+      result = plainPath
+        ? await manager.executeCommand(device, plainPath, {})
+        : await manager.print(device, path, proplist);
+    } catch (e) {
+      error = e.message;
+    }
+    res.json({ path, proplist, plainPath, result, error });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
