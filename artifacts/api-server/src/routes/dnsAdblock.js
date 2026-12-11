@@ -35,6 +35,7 @@ const SITE_CATALOG = [
   { id: "spankbang", name: "SpankBang", domains: ["spankbang.com", "www.spankbang.com"] },
   { id: "chaturbate", name: "Chaturbate", domains: ["chaturbate.com", "www.chaturbate.com"] },
   { id: "livejasmin", name: "LiveJasmin", domains: ["livejasmin.com", "www.livejasmin.com"] },
+  { id: "doh", name: "Encrypted DNS (DoH)", domains: ["dns.google", "cloudflare-dns.com", "mozilla.cloudflare-dns.com", "dns.adguard.com", "dns.quad9.net", "doh.pub", "doh.dns.sb", "dns.cloudflare.com"] },
 ];
 
 router.get("/site-catalog", adminOnly, wrap(async (_req, res) => res.json(SITE_CATALOG)));
