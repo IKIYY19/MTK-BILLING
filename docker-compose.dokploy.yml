@@ -186,16 +186,16 @@ services:
   # Optional TR-069 stack: GenieACS + MongoDB. Enable with COMPOSE_PROFILES=tr069
   # (add to any existing profiles, e.g. "tunnel,tailscale,tr069").
   mongo-tr069:
-    image: mongo:9.0.4
+    image: mongo:4.4
     profiles: ["tr069"]
     restart: unless-stopped
     expose:
       - "27017"
     volumes:
-      - tr069-mongo-data:/data/db
-      - tr069-mongo-config:/data/configdb
+      - tr069-mongo44-data:/data/db
+      - tr069-mongo44-config:/data/configdb
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      test: ["CMD", "mongo", "--quiet", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -236,6 +236,6 @@ volumes:
   wg-config:
   tailscale-state:
   logos:
-  tr069-mongo-data:
-  tr069-mongo-config:
+  tr069-mongo44-data:
+  tr069-mongo44-config:
   tr069-ext:
