@@ -144,8 +144,6 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_SECURE: ${SMTP_SECURE:-false}
       MONITORING_WS_INTERVAL_MS: ${MONITORING_WS_INTERVAL_MS:-30000}
-      TR069_ACS_URL: ""
-      TR069_NBI_URL: ""
       DNS_ADBLOCK_PUBLIC_BASE_URL: ${DNS_ADBLOCK_PUBLIC_BASE_URL:-}
       DNS_ADBLOCK_FEED_SECRET: ${DNS_ADBLOCK_FEED_SECRET:-}
       WG_SERVER_ENDPOINT: ${WG_SERVER_ENDPOINT:-${DOMAIN:-}}
@@ -158,6 +156,8 @@ services:
       MPESA_C2B_SECRET: ${MPESA_C2B_SECRET:-}
       CAPPORT_PORTAL_URL: ${CAPPORT_PORTAL_URL:-${APP_URL:-http://localhost:5080}/hotspot}
       CAPPORT_URL: ${CAPPORT_URL:-}
+      TR069_NBI_URL: ${TR069_NBI_URL:-http://genieacs:7557}
+      TR069_ACS_URL: ${TR069_ACS_URL:-http://192.168.100.19:7547}
     ports:
       - "${APP_PORT:-5080}:5000"
       - "${WG_PORT:-51820}:51820/udp"
@@ -183,8 +183,59 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Optional TR-069 stack: GenieACS + MongoDB. Enable with COMPOSE_PROFILES=tr069
+  # (add to any existing profiles, e.g. "tunnel,tailscale,tr069").
+  mongo-tr069:
+    image: mongo:9.0.4
+    profiles: ["tr069"]
+    restart: unless-stopped
+    expose:
+      - "27017"
+    volumes:
+      - tr069-mongo-data:/data/db
+      - tr069-mongo-config:/data/configdb
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+  genieacs:
+    image: drumsergio/genieacs:1.2.16.6
+    profiles: ["tr069"]
+    restart: unless-stopped
+    depends_on:
+      mongo-tr069:
+        condition: service_healthy
+    environment:
+      GENIEACS_UI_JWT_SECRET: ${GENIEACS_UI_JWT_SECRET:?set GENIEACS_UI_JWT_SECRET in Dokploy environment}
+      GENIEACS_MONGODB_CONNECTION_URL: mongodb://mongo-tr069/genieacs?authSource=admin
+      GENIEACS_CWMP_ACCESS_LOG_FILE: /var/log/genieacs/genieacs-cwmp-access.log
+      GENIEACS_NBI_ACCESS_LOG_FILE: /var/log/genieacs/genieacs-nbi-access.log
+      GENIEACS_FS_ACCESS_LOG_FILE: /var/log/genieacs/genieacs-fs-access.log
+      GENIEACS_UI_ACCESS_LOG_FILE: /var/log/genieacs/genieacs-ui-access.log
+      GENIEACS_DEBUG_FILE: /var/log/genieacs/genieacs-debug.yaml
+      GENIEACS_EXT_DIR: /opt/genieacs/ext
+    ports:
+      - "${TR069_CWMP_PORT:-7547}:7547"
+      - "${TR069_NBI_PORT:-7557}:7557"
+      - "${TR069_FS_PORT:-7567}:7567"
+      - "${TR069_UI_PORT:-3001}:3000"
+    volumes:
+      - tr069-ext:/opt/genieacs/ext
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "--quiet", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
 volumes:
   pgdata:
   wg-config:
   tailscale-state:
   logos:
+  tr069-mongo-data:
+  tr069-mongo-config:
+  tr069-ext:
