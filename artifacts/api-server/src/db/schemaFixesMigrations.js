@@ -1,6 +1,10 @@
 const schemaFixesMigrations = [
   // customers: columns referenced by routes but missing from base migrations
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS branch_id UUID`,
+  // Branches use VARCHAR(50) ids (e.g. branch-nairobi-main), so customer node
+  // assignments must use the same type.
+  `ALTER TABLE customers ALTER COLUMN branch_id TYPE VARCHAR(50) USING branch_id::text`,
+  `CREATE INDEX IF NOT EXISTS idx_customers_branch ON customers(branch_id)`,
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS telegram_chat_id VARCHAR(50)`,
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS service_type VARCHAR(50) DEFAULT 'pppoe'`,
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS suspended_at TIMESTAMP`,

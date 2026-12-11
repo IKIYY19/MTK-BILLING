@@ -91,6 +91,7 @@ export function BillingCustomers() {
     account_number: "",
     fup_profile_id: "",
     plan_id: "",
+    branch_id: "",
     lat: "",
     lng: "",
   });
@@ -104,6 +105,7 @@ export function BillingCustomers() {
   const [bulkPlanId, setBulkPlanId] = useState("");
   const [fupProfiles, setFupProfiles] = useState([]);
   const [servicePlans, setServicePlans] = useState([]);
+  const [branches, setBranches] = useState([]);
   const [settings, setSettings] = useState({});
   const [portalUrl, setPortalUrl] = useState(null);
   const [portalCredentials, setPortalCredentials] = useState(null);
@@ -155,6 +157,10 @@ export function BillingCustomers() {
     fetchFUPProfiles();
     fetchServicePlans();
     fetchSettings();
+    axios
+      .get(`${API}/features/branches`)
+      .then(({ data }) => setBranches(Array.isArray(data) ? data : []))
+      .catch(() => setBranches([]));
   }, []);
   // Poll real presence (live RouterOS sessions + RADIUS accounting).
   useEffect(() => {
@@ -339,6 +345,7 @@ export function BillingCustomers() {
       }
       submitData.lat = form.lat || null;
       submitData.lng = form.lng || null;
+      submitData.branch_id = form.branch_id || null;
       if (selectedConnection) {
         submitData.mikrotik_connection_id = selectedConnection;
       }
@@ -376,6 +383,7 @@ export function BillingCustomers() {
         account_number: "",
         fup_profile_id: "",
         plan_id: "",
+        branch_id: "",
         lat: "",
         lng: "",
       });
@@ -419,6 +427,7 @@ export function BillingCustomers() {
       account_number: c.account_number || "",
       fup_profile_id: c.fup_profile_id || "",
       plan_id: c.subscription?.plan_id || "",
+      branch_id: c.branch_id || "",
       lat: c.lat || "",
       lng: c.lng || "",
     });
@@ -615,6 +624,7 @@ export function BillingCustomers() {
                 <th scope="col">Customer</th>
                 <th scope="col">Contact</th>
                 <th scope="col">Service</th>
+                <th scope="col">Node</th>
                 <th scope="col">Status</th>
                 <th scope="col">Balance</th>
                 <th scope="col">Session</th>
@@ -642,6 +652,11 @@ export function BillingCustomers() {
                     <td>
                       <span className="customer-contact-primary">{c.subscription?.plan?.name || c.plan_name || "No active plan"}</span>
                       <small className="customer-contact-secondary">{Number(c.subscription_count) || 0} subscription(s)</small>
+                    </td>
+                    <td>
+                      <span className="customer-contact-primary">
+                        {branches.find((b) => b.id === c.branch_id)?.name || "Unassigned"}
+                      </span>
                     </td>
                     <td><span className={`customer-status-badge ${c.status === "active" ? "is-active" : c.status === "suspended" ? "is-suspended" : "is-inactive"}`}>{c.status || "unknown"}</span></td>
                     <td><span className={`customer-balance ${balance > 0 ? "has-balance" : "clear-balance"}`}>{settings.currency_symbol || settings.currency || "KES"} {balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></td>
@@ -783,6 +798,25 @@ export function BillingCustomers() {
                       }
                       placeholder="Kenya"
                     />
+                  </div>
+                  <div>
+                    <Label htmlFor="node">Node / Site</Label>
+                    <select
+                      id="node"
+                      value={form.branch_id}
+                      onChange={(e) =>
+                        setForm({ ...form, branch_id: e.target.value })
+                      }
+                      className="modern-input w-full"
+                    >
+                      <option value="">Unassigned</option>
+                      {branches.map((branch) => (
+                        <option key={branch.id} value={branch.id}>
+                          {branch.name}
+                          {branch.city ? ` · ${branch.city}` : ""}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="col-span-2">
                     <Label htmlFor="address">Address</Label>

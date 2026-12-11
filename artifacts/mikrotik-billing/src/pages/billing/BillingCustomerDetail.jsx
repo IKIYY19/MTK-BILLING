@@ -56,10 +56,18 @@ export function BillingCustomerDetail() {
   const [paystackModal, setPaystackModal] = useState(false);
   const [paymentDropdown, setPaymentDropdown] = useState(false);
   const [presence, setPresence] = useState(null);
+  const [branches, setBranches] = useState([]);
 
   useEffect(() => {
     fetchCustomer();
   }, [id]);
+
+  useEffect(() => {
+    axios
+      .get(`${API}/features/branches`)
+      .then(({ data }) => setBranches(Array.isArray(data) ? data : []))
+      .catch(() => setBranches([]));
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -333,6 +341,14 @@ export function BillingCustomerDetail() {
             {[customer.address, customer.city, customer.country]
               .filter(Boolean)
               .join(", ") || "—"}
+          </div>
+        </div>
+        <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
+          <div className="flex items-center gap-2 text-slate-400 text-sm mb-1">
+            <MapPin className="w-4 h-4" /> Node / Site
+          </div>
+          <div className="text-white">
+            {branches.find((b) => b.id === customer.branch_id)?.name || "Unassigned"}
           </div>
         </div>
         <div className="bg-slate-800 border border-slate-700 rounded-lg p-4">
