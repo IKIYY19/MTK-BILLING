@@ -4,6 +4,7 @@
  */
 
 const express = require("express");
+const axios = require("axios");
 const { v4: uuidv4 } = require("uuid");
 const { getDb } = require("../db");
 const { authenticate } = require("../middleware/auth");
@@ -47,6 +48,79 @@ function customEvent(row) {
     referenceId: row.id,
   };
 }
+
+// Public holidays from Nager.Date (free, no key). Cached for 24 hours so the
+// calendar never blocks on an external call during normal page loads.
+const HOLIDAY_CACHE_MS = 24 * 60 * 60 * 1000;
+const holidayCache = new Map();
+const HOLIDAY_COUNTRIES = {
+  KE: "Kenya", US: "United States", GB: "United Kingdom", DE: "Germany",
+  FR: "France", IN: "India", NG: "Nigeria", ZA: "South Africa",
+  AU: "Australia", CA: "Canada", JP: "Japan", BR: "Brazil", AE: "UAE",
+  SA: "Saudi Arabia", SG: "Singapore", IT: "Italy", ES: "Spain", NL: "Netherlands",
+  NZ: "New Zealand", MX: "Mexico", EG: "Egypt", GH: "Ghana", TZ: "Tanzania",
+  UG: "Uganda", ET: "Ethiopia", MA: "Morocco",
+};
+
+async function fetchHolidays(year, country) {
+  const key = `${year}:${country}`;
+  const cached = holidayCache.get(key);
+  if (cached && Date.now() - cached.at < HOLIDAY_CACHE_MS) {
+    return cached.data;
+  }
+  try {
+    const { data } = await axios.get(
+      `https://date.nager.at/api/v3/PublicHolidays/${year}/${country}`,
+      { timeout: 8000 },
+    );
+    const events = (Array.isArray(data) ? data : [])
+      .filter((holiday) => holiday.global !== false)
+      .map((holiday) => ({
+        id: `holiday:${country}:${holiday.date}:${holiday.name}`,
+        title: holiday.localName || holiday.name,
+        description: `${holiday.name} · ${HOLIDAY_COUNTRIES[country] || country}`,
+        start: holiday.date,
+        end: null,
+        allDay: true,
+        eventType: "holiday",
+        country,
+        countryName: HOLIDAY_COUNTRIES[country] || country,
+        color: "#14b8a6",
+        source: "holiday",
+        editable: false,
+        referenceId: holiday.date,
+      }));
+    holidayCache.set(key, { at: Date.now(), data: events });
+    return events;
+  } catch {
+    holidayCache.set(key, { at: Date.now(), data: [] });
+    return [];
+  }
+}
+
+router.get("/holidays", async (req, res) => {
+  try {
+    const year = Number(req.query.year) || new Date().getFullYear();
+    const requested = String(req.query.countries || "KE,US,GB")
+      .split(",")
+      .map((code) => code.trim().toUpperCase())
+      .filter((code) => HOLIDAY_COUNTRIES[code])
+      .slice(0, 20);
+    const results = await Promise.all(
+      requested.map((country) => fetchHolidays(year, country)),
+    );
+    res.set("Cache-Control", "no-store");
+    res.json({ year, countries: requested, events: results.flat() });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+router.get("/countries", (_req, res) => {
+  res.json(
+    Object.entries(HOLIDAY_COUNTRIES).map(([code, name]) => ({ code, name })),
+  );
+});
 
 router.get("/events", async (req, res) => {
   try {

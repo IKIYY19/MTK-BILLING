@@ -13,6 +13,7 @@ import {
   Clock,
   Pencil,
   Trash2,
+  Globe,
 } from "lucide-react";
 import { getToken } from "../lib/auth";
 import { useToast } from "../hooks/useToast";
@@ -27,11 +28,17 @@ const TYPES = [
   { key: "expiry", label: "Expiries", color: "#ef4444" },
   { key: "payment", label: "Payments", color: "#10b981" },
   { key: "platform", label: "Platform", color: "#8b5cf6" },
+  { key: "holiday", label: "Holidays", color: "#14b8a6" },
 ];
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#0ea5e9"];
 
 function dayKey(date) {
+  const text = String(date || "");
+  // Date-only values (holidays, due dates) must not shift with the timezone.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return text;
+  }
   const d = new Date(date);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
@@ -47,6 +54,7 @@ function eventIcon(type) {
   if (type === "payment") return CreditCard;
   if (type === "expiry") return AlertTriangle;
   if (type === "platform") return Sparkles;
+  if (type === "holiday") return Globe;
   return Clock;
 }
 
@@ -66,6 +74,17 @@ export function CalendarPage() {
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
   const [events, setEvents] = useState([]);
+  const [holidays, setHolidays] = useState([]);
+  const [countries, setCountries] = useState([]);
+  const [holidayCountries, setHolidayCountries] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("calendar_countries") || "null");
+      return Array.isArray(saved) && saved.length ? saved : ["KE", "US", "GB"];
+    } catch {
+      return ["KE", "US", "GB"];
+    }
+  });
+  const [showCountries, setShowCountries] = useState(false);
   const [selected, setSelected] = useState(dayKey(new Date()));
   const [hidden, setHidden] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -94,9 +113,30 @@ export function CalendarPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current]);
 
+  useEffect(() => {
+    axios
+      .get(`${API}/calendar/countries`, { headers: authHeaders() })
+      .then(({ data }) => setCountries(Array.isArray(data) ? data : []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem("calendar_countries", JSON.stringify(holidayCountries));
+    axios
+      .get(`${API}/calendar/holidays`, {
+        headers: authHeaders(),
+        params: {
+          year: current.getFullYear(),
+          countries: holidayCountries.join(","),
+        },
+      })
+      .then(({ data }) => setHolidays(data.events || []))
+      .catch(() => setHolidays([]));
+  }, [current, holidayCountries]);
+
   const visibleEvents = useMemo(
-    () => events.filter((event) => !hidden.includes(event.eventType)),
-    [events, hidden],
+    () => [...events, ...holidays].filter((event) => !hidden.includes(event.eventType)),
+    [events, holidays, hidden],
   );
 
   const byDay = useMemo(() => {
@@ -127,6 +167,12 @@ export function CalendarPage() {
 
   const selectedEvents = byDay[selected] || [];
   const todayKey = dayKey(new Date());
+
+  const toggleCountry = (code) => {
+    setHolidayCountries((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code],
+    );
+  };
 
   const openCreate = (date = selected) => {
     setForm(emptyForm(date));
@@ -223,6 +269,56 @@ export function CalendarPage() {
             >
               <ChevronRight className="w-4 h-4" />
             </button>
+            <div className="relative">
+              <button
+                onClick={() => setShowCountries((open) => !open)}
+                className="ui-btn ui-btn-ghost"
+                title="Choose countries for public holidays"
+              >
+                <Globe className="w-4 h-4" /> Holidays ({holidayCountries.length})
+              </button>
+              {showCountries && (
+                <div
+                  className="absolute right-0 top-full z-50 mt-2 w-72 rounded-xl p-3 shadow-xl"
+                  style={{ background: "var(--bg-card)", border: "1px solid var(--border-medium)" }}
+                >
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                      Public holidays
+                    </span>
+                    <button
+                      onClick={() => setShowCountries(false)}
+                      className="text-zinc-400 hover:text-white"
+                      aria-label="Close"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto space-y-0.5">
+                    {countries.map((country) => (
+                      <button
+                        key={country.code}
+                        onClick={() => toggleCountry(country.code)}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-zinc-500/10"
+                        style={{ color: "var(--text-primary)" }}
+                      >
+                        <span
+                          className={`flex h-4 w-4 items-center justify-center rounded border text-[10px] ${
+                            holidayCountries.includes(country.code)
+                              ? "border-blue-500 bg-blue-500 text-white"
+                              : "border-zinc-500"
+                          }`}
+                        >
+                          {holidayCountries.includes(country.code) ? "✓" : ""}
+                        </span>
+                        <span className="font-mono text-xs opacity-70">{country.code}</span>
+                        {country.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <button onClick={() => openCreate()} className="ui-btn ui-btn-primary">
               <Plus className="w-4 h-4" /> Add event
             </button>
