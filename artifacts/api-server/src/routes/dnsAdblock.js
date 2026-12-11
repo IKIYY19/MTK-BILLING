@@ -25,6 +25,16 @@ const SITE_CATALOG = [
   { id: "pinterest", name: "Pinterest", domains: ["pinterest.com", "www.pinterest.com", "pinimg.com"] },
   { id: "roblox", name: "Roblox", domains: ["roblox.com", "www.roblox.com"] },
   { id: "gaming", name: "Gaming / Steam", domains: ["steampowered.com", "steamcommunity.com", "epicgames.com"] },
+  { id: "pornhub", name: "Pornhub", domains: ["pornhub.com", "www.pornhub.com", "pornhub.net", "phncdn.com"] },
+  { id: "xvideos", name: "XVideos", domains: ["xvideos.com", "www.xvideos.com", "xvideos-cdn.com"] },
+  { id: "xhamster", name: "xHamster", domains: ["xhamster.com", "www.xhamster.com", "xhamster.desi"] },
+  { id: "xnxx", name: "XNXX", domains: ["xnxx.com", "www.xnxx.com"] },
+  { id: "redtube", name: "RedTube", domains: ["redtube.com", "www.redtube.com"] },
+  { id: "youporn", name: "YouPorn", domains: ["youporn.com", "www.youporn.com"] },
+  { id: "tube8", name: "Tube8", domains: ["tube8.com", "www.tube8.com"] },
+  { id: "spankbang", name: "SpankBang", domains: ["spankbang.com", "www.spankbang.com"] },
+  { id: "chaturbate", name: "Chaturbate", domains: ["chaturbate.com", "www.chaturbate.com"] },
+  { id: "livejasmin", name: "LiveJasmin", domains: ["livejasmin.com", "www.livejasmin.com"] },
 ];
 
 router.get("/site-catalog", adminOnly, wrap(async (_req, res) => res.json(SITE_CATALOG)));
