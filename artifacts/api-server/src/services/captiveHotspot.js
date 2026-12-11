@@ -576,7 +576,7 @@ async function authorizePaidSession(session) {
  */
 async function enrichSessionsWithRouterState(sessions) {
   if (!sessions.length) {return sessions;}
-  const manager = require("./routerConnectionManager");
+  const routerRead = require("./routerRead");
   const byRouter = new Map();
   for (const session of sessions) {
     if (!byRouter.has(session.router_id)) {byRouter.set(session.router_id, []);}
@@ -585,7 +585,7 @@ async function enrichSessionsWithRouterState(sessions) {
   for (const [routerId, group] of byRouter.entries()) {
     let active = [];
     try {
-      active = await manager.print(
+      active = await routerRead.read(
         routerId,
         "/ip/hotspot/active",
         ".id,user,address,mac-address,uptime,bytes-in,bytes-out",
