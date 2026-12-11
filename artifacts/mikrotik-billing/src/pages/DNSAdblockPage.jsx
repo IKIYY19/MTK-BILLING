@@ -6,7 +6,7 @@ import { Input } from "../components/ui/input";
 import { useToast } from "../hooks/useToast";
 
 const API = import.meta.env.VITE_API_URL || "/api";
-const tabs = ["Overview", "Blocklists", "Routers", "Customer policies", "Exceptions", "Logs"];
+const tabs = ["Overview", "Blocklists", "Sites", "Routers", "Customer policies", "Exceptions", "Logs"];
 const shortDate = (value) => value ? new Date(value).toLocaleString() : "Never";
 
 function Metric({ icon: Icon, label, value, detail, tone = "blue" }) {
@@ -32,6 +32,7 @@ export function DNSAdblockPage() {
   const [domains, setDomains] = useState([]);
   const [groups, setGroups] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [siteCatalog, setSiteCatalog] = useState([]);
   const [history, setHistory] = useState(null);
   const [sourceForm, setSourceForm] = useState({ name: "", url: "", domain_limit: "100000" });
   const [domainForm, setDomainForm] = useState({ domain: "", list_type: "allow", note: "" });
@@ -43,14 +44,14 @@ export function DNSAdblockPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [overview, sourceRows, routerRows, policyRows, customerRows, domainRows, groupRows, logRows] = await Promise.all([
+      const [overview, sourceRows, routerRows, policyRows, customerRows, domainRows, groupRows, logRows, siteRows] = await Promise.all([
         axios.get(`${API}/dns-adblock/overview`), axios.get(`${API}/dns-adblock/sources`), axios.get(`${API}/dns-adblock/routers`),
         axios.get(`${API}/dns-adblock/policies`), axios.get(`${API}/dns-adblock/customers`), axios.get(`${API}/dns-adblock/domains`),
-        axios.get(`${API}/dns-adblock/groups`), axios.get(`${API}/dns-adblock/logs?limit=100`),
+        axios.get(`${API}/dns-adblock/groups`), axios.get(`${API}/dns-adblock/logs?limit=100`), axios.get(`${API}/dns-adblock/site-catalog`),
       ]);
       setDashboard(overview.data || {}); setSources(sourceRows.data || []); setRouters(routerRows.data || []);
       setPolicies(policyRows.data || []); setCustomers(customerRows.data || []); setDomains(domainRows.data || []);
-      setGroups(groupRows.data || []); setLogs(logRows.data || []);
+      setGroups(groupRows.data || []); setLogs(logRows.data || []); setSiteCatalog(siteRows.data || []);
       setRouterSettings(Object.fromEntries((routerRows.data || []).map(r => [r.config_id || r.connection_id, r])));
       setPolicyForm(v => ({ ...v, router_config_id: v.router_config_id || routerRows.data?.find(r => r.enabled)?.id || "" }));
     } catch (error) { toastRef.current.error("Could not load DNS Ad-Blocker", error.response?.data?.error || error.message); }
@@ -98,6 +99,22 @@ export function DNSAdblockPage() {
   }
   async function togglePolicy(policy) { await action(`policy-${policy.id}`, () => axios.put(`${API}/dns-adblock/policies/${policy.id}`, { enabled: !policy.enabled }), "Customer policy updated"); }
   async function toggleSource(source) { await action(`source-${source.id}`, () => axios.put(`${API}/dns-adblock/sources/${source.id}`, { enabled: !source.enabled }), "Blocklist source updated"); }
+  function siteBlocked(site) {
+    return site.domains.some(domain => domains.some(row => row.list_type === "deny" && row.domain === domain));
+  }
+  async function toggleSite(site) {
+    const blocked = siteBlocked(site);
+    await action(`site-${site.id}`, async () => {
+      if (blocked) {
+        const rows = domains.filter(row => row.list_type === "deny" && site.domains.includes(row.domain));
+        await Promise.all(rows.map(row => axios.delete(`${API}/dns-adblock/domains/${row.id}`)));
+      } else {
+        await Promise.all(site.domains.map(domain => axios.post(`${API}/dns-adblock/domains`, {
+          domain, list_type: "deny", note: `Blocked site: ${site.name}`,
+        })));
+      }
+    }, blocked ? `${site.name} unblocked` : `${site.name} added to block list — click Refresh now to apply`);
+  }
   async function showHistory(source) { try { const { data } = await axios.get(`${API}/dns-adblock/sources/${source.id}/history`); setHistory({ source, rows: data || [] }); } catch (e) { toast.error("Could not load source history", e.response?.data?.error || e.message); } }
 
   const managedRouterFor = (customer) => customer.router_config_id || routers.find(r => r.connection_id === customer.connection_id)?.id || "";
@@ -133,6 +150,28 @@ export function DNSAdblockPage() {
             <form className="dns-inline-form" onSubmit={addSource}><Input placeholder="Source name" value={sourceForm.name} onChange={e=>setSourceForm({...sourceForm,name:e.target.value})} required/><Input placeholder="https://approved-host/path/hosts" value={sourceForm.url} onChange={e=>setSourceForm({...sourceForm,url:e.target.value})} required/><Input type="number" min="1" max="250000" value={sourceForm.domain_limit} onChange={e=>setSourceForm({...sourceForm,domain_limit:e.target.value})} aria-label="Maximum domains"/><Button type="submit" disabled={!!busy}><Plus size={15}/> Add source</Button></form>
           </div>
           <div className="dns-panel"><h2>Source rules</h2><ul className="dns-notes"><li>Downloads must use HTTPS and a host allowlist.</li><li>Hosts files are normalized, validated, de-duplicated and capped.</li><li>Failed or empty downloads leave the current active version unchanged.</li><li>RouterOS 7.15+ with a public HTTPS base URL uses native Adlist; other routers get static DNS entries over the API.</li></ul></div>
+        </section>}
+        {tab === "Sites" && <section className="dns-panel">
+          <div className="dns-panel-heading"><div><h2>Block sites</h2><p>Choose individual sites to add to the DNS deny list. Changes need a Refresh before the router applies them.</p></div>
+            <Button variant="outline" onClick={() => action("refresh", () => axios.post(`${API}/dns-adblock/refresh`), "Blocklists refreshed and routers synchronized")} disabled={!!busy}><RefreshCw size={14}/> Refresh now</Button>
+          </div>
+          <div className="dns-site-grid">
+            {siteCatalog.map(site => {
+              const blocked = siteBlocked(site);
+              return <article key={site.id} className={`dns-site-card ${blocked ? "is-blocked" : ""}`}>
+                <div><strong>{site.name}</strong><small>{site.domains.length} domains</small></div>
+                <button
+                  onClick={() => toggleSite(site)}
+                  disabled={!!busy}
+                  className={blocked ? "dns-site-toggle on" : "dns-site-toggle"}
+                  aria-pressed={blocked}
+                >
+                  {blocked ? <><Check size={13}/> Blocked</> : "Block"}
+                </button>
+              </article>;
+            })}
+          </div>
+          <p className="dns-caution"><AlertTriangle size={15}/> DNS blocking works over plain DNS. Sites that use DNS-over-HTTPS or encrypted clients may bypass it.</p>
         </section>}
         {tab === "Routers" && <section className="dns-panel"><div className="dns-panel-heading"><div><h2>MikroTik routers</h2><p>RouterOS 7.15+ uses native Adlist; older routers use static DNS entries. Protected subnets identify the clients to filter.</p></div></div>
           {routers.length===0?<div className="dns-empty">No routers have an active DNS filter yet. Choose a router and set its protected LAN IPv4 subnets.</div>:<div className="dns-table-wrap"><table className="dns-table"><thead><tr><th>Router</th><th>Management IP</th><th>RouterOS / model</th><th>Deployment mode</th><th>Status</th><th>Last sync</th><th>Controls</th></tr></thead><tbody>{routers.map(router=><tr key={router.id}><td><strong>{router.router_name}</strong><small>{router.is_online?"Reachable":"Offline/unknown"}</small></td><td>{router.router_ip}</td><td>{router.routeros_version||"Not checked"}<small>{router.hardware_model||"Model not detected"}</small></td><td>{router.enforcement_mode||(router.compatibility==="unsupported"?"static":"adlist")}<small>{router.routeros_version||"version not checked"}</small></td><td><Status value={router.last_sync_status}/>{router.last_sync_error&&<small className="dns-error-text">{router.last_sync_error}</small>}</td><td>{shortDate(router.last_successful_sync)}</td><td><div className="dns-row-actions"><button onClick={()=>router.config_id?action(`check-${router.id}`,()=>axios.post(`${API}/dns-adblock/routers/${router.config_id}/check`),"Router capabilities checked"):discoverRouter(router.connection_id)} disabled={!!busy}>Check / discover</button><button onClick={()=>syncRouter(router.config_id)} disabled={!!busy||!router.enabled||!router.config_id}>Sync</button><button onClick={()=>saveRouter(router.connection_id,true,router.config_id||router.connection_id)} disabled={!!busy}>{router.enabled?"Save":"Enable"}</button></div></td></tr>)}</tbody></table></div>}

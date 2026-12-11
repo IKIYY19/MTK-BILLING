@@ -4334,7 +4334,14 @@ button.dashboard-metric:hover {
 .dns-modal-backdrop { position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.6); }
 .dns-history-modal { width:min(100%,950px); max-height:80vh; overflow:auto; }
 @media(max-width:900px) { .dns-metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .dns-two-col { grid-template-columns:1fr; } }
-@media(max-width:600px) { .dns-page { padding:16px 12px 26px; } .dns-header { align-items:flex-start; flex-direction:column; } .dns-metrics-grid { grid-template-columns:1fr 1fr; gap:7px; } .dns-metric { min-height:86px; padding:10px; gap:8px; } .dns-last-update { align-items:flex-start; flex-wrap:wrap; } }
+.dns-site-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:9px; }
+.dns-site-card { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 12px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:6px; }
+.dns-site-card > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.dns-site-card strong { color:var(--text-primary); font-size:.8rem; }
+.dns-site-card small { color:var(--text-muted); font-size:.65rem; }
+.dns-site-toggle { display:inline-flex; align-items:center; gap:4px; padding:5px 9px; border:1px solid var(--border-medium); border-radius:5px; background:var(--bg-card); color:var(--text-secondary); font-size:.68rem; cursor:pointer; white-space:nowrap; }
+.dns-site-toggle.on { color:var(--accent-emerald); border-color:color-mix(in srgb,var(--accent-emerald) 40%,transparent); background:color-mix(in srgb,var(--accent-emerald) 10%,transparent); }
+@media(max-width:600px) { .dns-page { padding:16px 12px 26px; } .dns-header { align-items:flex-start; flex-direction:column; } .dns-metrics-grid { grid-template-columns:1fr 1fr; gap:7px; } .dns-metric { min-height:86px; padding:10px; gap:8px; } .dns-last-update { align-items:flex-start; flex-wrap:wrap; } .dns-site-grid { grid-template-columns:1fr; } }
 
 /* Shared billing registers */
 .billing-page { width:min(100%,1600px); min-height:100%; margin:0 auto; padding:clamp(20px,2.6vw,34px); color:var(--text-primary); }
@@ -4429,4 +4436,11 @@ button.dashboard-metric:hover {
 .dns-modal-backdrop { position:fixed; inset:0; z-index:80; display:grid; place-items:center; padding:20px; background:rgba(0,0,0,.6); }
 .dns-history-modal { width:min(100%,950px); max-height:80vh; overflow:auto; }
 @media(max-width:900px) { .dns-metrics-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } .dns-two-col { grid-template-columns:1fr; } }
-@media(max-width:600px) { .dns-page { padding:16px 12px 26px; } .dns-header { align-items:flex-start; flex-direction:column; } .dns-metrics-grid { grid-template-columns:1fr 1fr; gap:7px; } .dns-metric { min-height:86px; padding:10px; gap:8px; } .dns-last-update { align-items:flex-start; flex-wrap:wrap; } }
+.dns-site-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:9px; }
+.dns-site-card { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:11px 12px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:6px; }
+.dns-site-card > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.dns-site-card strong { color:var(--text-primary); font-size:.8rem; }
+.dns-site-card small { color:var(--text-muted); font-size:.65rem; }
+.dns-site-toggle { display:inline-flex; align-items:center; gap:4px; padding:5px 9px; border:1px solid var(--border-medium); border-radius:5px; background:var(--bg-card); color:var(--text-secondary); font-size:.68rem; cursor:pointer; white-space:nowrap; }
+.dns-site-toggle.on { color:var(--accent-emerald); border-color:color-mix(in srgb,var(--accent-emerald) 40%,transparent); background:color-mix(in srgb,var(--accent-emerald) 10%,transparent); }
+@media(max-width:600px) { .dns-page { padding:16px 12px 26px; } .dns-header { align-items:flex-start; flex-direction:column; } .dns-metrics-grid { grid-template-columns:1fr 1fr; gap:7px; } .dns-metric { min-height:86px; padding:10px; gap:8px; } .dns-last-update { align-items:flex-start; flex-wrap:wrap; } .dns-site-grid { grid-template-columns:1fr; } }

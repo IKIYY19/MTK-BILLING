@@ -8,6 +8,26 @@ const tenant = (req) => req.tenantId || req.user?.tenant_id || "00000000-0000-00
 const adminOnly = (req,res,next) => req.user?.role === "admin" ? next() : res.status(403).json({error:"Administrator access required"});
 const subscriberPermission = (req,res,next) => { if(req.customerId)return next(); const p=req.user?.role==="admin"?"*":(require("../middleware/auth").PERMISSIONS[req.user?.role]||[]); return p.includes("*")||p.includes("network:write")||p.includes("customers:write") ? next() : res.status(403).json({error:"Insufficient permissions"}); };
 const wrap = (fn) => async(req,res)=>{try{await fn(req,res);}catch(e){res.status(e.status||500).json({error:e.message});}};
+// Curated sites that can be blocked individually from the UI.
+const SITE_CATALOG = [
+  { id: "tiktok", name: "TikTok", domains: ["tiktok.com", "www.tiktok.com", "byteimg.com", "tiktokcdn.com"] },
+  { id: "facebook", name: "Facebook", domains: ["facebook.com", "www.facebook.com", "fb.com", "facebook.net", "fbcdn.net"] },
+  { id: "instagram", name: "Instagram", domains: ["instagram.com", "www.instagram.com", "cdninstagram.com"] },
+  { id: "youtube", name: "YouTube", domains: ["youtube.com", "www.youtube.com", "youtube-nocookie.com", "ytimg.com", "googlevideo.com"] },
+  { id: "x", name: "X / Twitter", domains: ["twitter.com", "www.twitter.com", "x.com", "twimg.com"] },
+  { id: "whatsapp", name: "WhatsApp Web", domains: ["web.whatsapp.com"] },
+  { id: "telegram", name: "Telegram Web", domains: ["web.telegram.org"] },
+  { id: "snapchat", name: "Snapchat", domains: ["snapchat.com", "www.snapchat.com"] },
+  { id: "reddit", name: "Reddit", domains: ["reddit.com", "www.reddit.com", "redd.it"] },
+  { id: "linkedin", name: "LinkedIn", domains: ["linkedin.com", "www.linkedin.com"] },
+  { id: "netflix", name: "Netflix", domains: ["netflix.com", "www.netflix.com"] },
+  { id: "discord", name: "Discord", domains: ["discord.com", "discordapp.com"] },
+  { id: "pinterest", name: "Pinterest", domains: ["pinterest.com", "www.pinterest.com", "pinimg.com"] },
+  { id: "roblox", name: "Roblox", domains: ["roblox.com", "www.roblox.com"] },
+  { id: "gaming", name: "Gaming / Steam", domains: ["steampowered.com", "steamcommunity.com", "epicgames.com"] },
+];
+
+router.get("/site-catalog", adminOnly, wrap(async (_req, res) => res.json(SITE_CATALOG)));
 router.get("/overview",adminOnly,wrap(async(req,res)=>res.json(await service.dashboard(tenant(req)))));
 router.get("/sources",adminOnly,wrap(async(req,res)=>res.json(await service.listSources(tenant(req)))));
 router.get("/sources/:id/history",adminOnly,wrap(async(req,res)=>res.json(await service.sourceHistory(tenant(req),req.params.id))));
