@@ -866,6 +866,9 @@ const startServer = async () => {
       require("./routes/webhooks"),
     );
 
+    // Authenticated CPE web UI proxy (tenant login via /cpe bootstrap)
+    app.use("/cpe", require("./routes/cpeProxy"));
+
     // Sentry error handler (MUST be before global error handler)
     app.use(sentryErrorHandler());
 
