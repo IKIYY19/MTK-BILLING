@@ -582,13 +582,17 @@ router.post('/alerts/:id/resolve', async (req, res) => {
 router.get('/:id/pppoe-servers', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
-    const [servers, radius, profiles] = await Promise.all([
+    const [servers, radius, profiles, logs] = await Promise.all([
       manager.print(req.params.id, '/interface/pppoe-server/server',
         '.id,name,interface,disabled,authentication,profile,service-name,max-mtu,max-mru'),
       manager.print(req.params.id, '/radius', '.id,address,service,disabled,timeout'),
       manager.print(req.params.id, '/ppp/profile', '.id,name,local-address,remote-address,use-radius,auth-method'),
+      manager.print(req.params.id, '/log', '.id,time,topics,message').catch(() => []),
     ]);
-    res.json({ servers, radius, profiles });
+    const relevantLogs = (Array.isArray(logs) ? logs : [])
+      .filter((entry) => /ppp|radius|pppoe/i.test(String(entry.topics || '')))
+      .slice(-60);
+    res.json({ servers, radius, profiles, logs: relevantLogs });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }
