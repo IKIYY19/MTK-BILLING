@@ -135,7 +135,10 @@ function proxyRequest(req, res) {
   const headers = { ...req.headers };
   headers.host = target.host;
   delete headers["accept-encoding"]; // keep upstream responses uncompressed for rewriting
-  delete headers["authorization"]; // the app's Bearer token is not for the CPE
+  // Strip only the app's Bearer token; preserve Basic auth intended for the CPE.
+  if (/^Bearer /i.test(String(headers.authorization || ""))) {
+    delete headers.authorization;
+  }
 
   const upstream = http.request(
     {
