@@ -93,7 +93,7 @@ const customers = {
        address = COALESCE($4, address), city = COALESCE($5, city), country = COALESCE($6, country),
        lat = COALESCE($7, lat), lng = COALESCE($8, lng), id_number = COALESCE($9, id_number),
        status = COALESCE($10, status), notes = COALESCE($11, notes), fup_profile_id = COALESCE($13, fup_profile_id),
-       branch_id = CASE WHEN $16::boolean THEN $15 ELSE branch_id END, updated_at = CURRENT_TIMESTAMP
+       branch_id = CASE WHEN $15::boolean THEN $14 ELSE branch_id END, updated_at = CURRENT_TIMESTAMP
        WHERE id = $12 RETURNING *`,
       [
         data.name,
