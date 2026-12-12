@@ -4,7 +4,7 @@ const db = global.db || require('../db/memory');
 const { v4: uuidv4 } = require('uuid');
 const billing = require('../services/billingData');
 const { encrypt, decrypt } = require('../utils/encryption');
-const { requirePermission } = require('../middleware/auth');
+const { requirePermission, requireRole, ROLES } = require('../middleware/auth');
 
 function toSafeConnection(connection) {
   if (!connection) {return null;}
@@ -575,6 +575,22 @@ router.post('/alerts/:id/resolve', async (req, res) => {
     res.json(result.rows[0]);
   } catch (error) {
     res.status(500).json({ error: error.message });
+  }
+});
+
+// Read-only PPPoE diagnostics for troubleshooting client dial-in failures.
+router.get('/:id/pppoe-servers', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    const [servers, radius, profiles] = await Promise.all([
+      manager.print(req.params.id, '/interface/pppoe-server/server',
+        '.id,name,interface,disabled,authentication,profile,service-name,max-mtu,max-mru'),
+      manager.print(req.params.id, '/radius', '.id,address,service,disabled,timeout'),
+      manager.print(req.params.id, '/ppp/profile', '.id,name,local-address,remote-address,use-radius,auth-method'),
+    ]);
+    res.json({ servers, radius, profiles });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
   }
 });
 
