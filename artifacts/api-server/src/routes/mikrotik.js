@@ -606,6 +606,29 @@ router.get('/:id/pppoe-servers', requireRole(ROLES.ADMIN), async (req, res) => {
   }
 });
 
+// Add a PPPoE server directly (script execution can be slow on some routers).
+router.post('/:id/pppoe-server', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    const iface = String(req.body?.interface || '').trim();
+    if (!iface) {return res.status(400).json({ error: 'interface is required' });}
+    const existing = await manager.print(req.params.id, '/interface/pppoe-server/server',
+      '.id,interface,service-name');
+    if (existing.some((entry) => entry.interface === iface)) {
+      return res.json({ success: true, status: 'exists', interface: iface });
+    }
+    await manager.executeCommand(req.params.id, '/interface/pppoe-server/server/add', {
+      name: String(req.body?.name || `pppoe-${iface}`).slice(0, 64),
+      interface: iface,
+      'service-name': String(req.body?.service_name || 'pppoe-internet').slice(0, 64),
+      disabled: 'no',
+    });
+    res.json({ success: true, status: 'created', interface: iface });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Fetch PPP secrets from MikroTik
 router.get('/:id/ppp-secrets', async (req, res) => {
   try {
