@@ -154,6 +154,9 @@ export function MapView() {
   const [search, setSearch]               = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [clickedCoords, setClickedCoords] = useState(null);
+  const [pendingAddType, setPendingAddType] = useState(null);
+  const pendingAddTypeRef = useRef(null);
+  const addInfrastructureRef = useRef(null);
   const [coordCopied, setCoordCopied]     = useState(false);
   const [sidebarOpen, setSidebarOpen]     = useState(true);
   const [refreshing, setRefreshing]       = useState(false);
@@ -210,7 +213,17 @@ export function MapView() {
 
     map.on("click", (e) => {
       const { lat, lng } = e.latlng;
-      setClickedCoords({ lat: lat.toFixed(6), lng: lng.toFixed(6) });
+      const coords = { lat: lat.toFixed(6), lng: lng.toFixed(6) };
+      const type = pendingAddTypeRef.current;
+      if (type) {
+        pendingAddTypeRef.current = null;
+        setPendingAddType(null);
+        if (addInfrastructureRef.current) {
+          addInfrastructureRef.current(type, coords);
+        }
+        return;
+      }
+      setClickedCoords(coords);
       setSelectedCustomer(null);
       if (clickMarkerRef.current) clickMarkerRef.current.remove();
       clickMarkerRef.current = L.marker([lat, lng], { icon: CLICK_ICON, zIndexOffset: 1000 }).addTo(map);
@@ -421,13 +434,13 @@ export function MapView() {
     }
   };
 
-  const addInfrastructure = async (type) => {
-    if (!clickedCoords) {return;}
-    const name = window.prompt(type === "branch" ? "Branch name" : "Tower name");
+  const addInfrastructure = async (type, coords = clickedCoords) => {
+    if (!coords) {return;}
+    const name = window.prompt(type === "branch" ? "Node / branch name" : "Tower name");
     if (!name) {return;}
     try {
-      const lat = Number(clickedCoords.lat);
-      const lng = Number(clickedCoords.lng);
+      const lat = Number(coords.lat);
+      const lng = Number(coords.lng);
       if (type === "branch") {
         await axios.post(`${API}/features/branches`, { name, city: "", status: "active", lat, lng });
       } else {
@@ -441,6 +454,15 @@ export function MapView() {
     } catch (e) {
       setError(e.response?.data?.error || `Could not add ${type}`);
     }
+  };
+
+  addInfrastructureRef.current = addInfrastructure;
+
+  const startAdd = (type) => {
+    pendingAddTypeRef.current = type;
+    setPendingAddType(type);
+    setClickedCoords(null);
+    setSelectedCustomer(null);
   };
 
   const editInfrastructure = async (type, item) => {
@@ -680,6 +702,37 @@ export function MapView() {
           ref={mapDivRef}
           style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 1 }}
         />
+
+        {/* Always-visible infrastructure creation */}
+        <div className="absolute top-14 left-3 z-[500] flex flex-col gap-2">
+          <div className="flex gap-2">
+            <button
+              onClick={() => startAdd("branch")}
+              className={`flex items-center gap-1.5 text-xs py-2 px-3 rounded-lg border backdrop-blur shadow-lg transition-all ${
+                pendingAddType === "branch"
+                  ? "bg-blue-500 text-white border-blue-400"
+                  : "bg-slate-800/90 text-blue-300 border-blue-500/40 hover:bg-slate-700"
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add node
+            </button>
+            <button
+              onClick={() => startAdd("tower")}
+              className={`flex items-center gap-1.5 text-xs py-2 px-3 rounded-lg border backdrop-blur shadow-lg transition-all ${
+                pendingAddType === "tower"
+                  ? "bg-purple-500 text-white border-purple-400"
+                  : "bg-slate-800/90 text-purple-300 border-purple-500/40 hover:bg-slate-700"
+              }`}
+            >
+              <Plus className="w-3.5 h-3.5" /> Add tower
+            </button>
+          </div>
+          {pendingAddType && (
+            <div className="text-[11px] px-2 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 shadow-lg">
+              Click the map to place the {pendingAddType === "branch" ? "node" : "tower"}
+            </div>
+          )}
+        </div>
 
         {/* Coordinate picker panel */}
         {clickedCoords && (
