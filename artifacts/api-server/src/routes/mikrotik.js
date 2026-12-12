@@ -582,17 +582,25 @@ router.post('/alerts/:id/resolve', async (req, res) => {
 router.get('/:id/pppoe-servers', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
-    const [servers, radius, profiles, logs] = await Promise.all([
+    const [servers, radius, profiles, logs, interfaces, bridgePorts, vlans, addresses] = await Promise.all([
       manager.print(req.params.id, '/interface/pppoe-server/server',
         '.id,name,interface,disabled,authentication,profile,service-name,max-mtu,max-mru'),
       manager.print(req.params.id, '/radius', '.id,address,service,disabled,timeout'),
       manager.print(req.params.id, '/ppp/profile', '.id,name,local-address,remote-address,use-radius,auth-method'),
       manager.print(req.params.id, '/log', '.id,time,topics,message').catch(() => []),
+      manager.print(req.params.id, '/interface', '.id,name,type,disabled,running,actual-mtu,mac-address').catch(() => []),
+      manager.print(req.params.id, '/interface/bridge/port', '.id,interface,bridge,pvid,hVID,disabled').catch(() => []),
+      manager.print(req.params.id, '/interface/vlan', '.id,name,interface,vlan-id,disabled').catch(() => []),
+      manager.print(req.params.id, '/ip/address', '.id,address,interface,disabled').catch(() => []),
     ]);
     const relevantLogs = (Array.isArray(logs) ? logs : [])
       .filter((entry) => /ppp|radius|pppoe/i.test(String(entry.topics || '')))
       .slice(-60);
-    res.json({ servers, radius, profiles, logs: relevantLogs });
+    res.json({
+      servers, radius, profiles, logs: relevantLogs,
+      interfaces, bridgePorts, vlans, addresses,
+      logCount: Array.isArray(logs) ? logs.length : 0,
+    });
   } catch (error) {
     res.status(502).json({ error: error.message });
   }
