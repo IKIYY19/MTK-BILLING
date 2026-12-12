@@ -612,11 +612,6 @@ router.post('/:id/pppoe-server', requireRole(ROLES.ADMIN), async (req, res) => {
     const manager = require('../services/routerConnectionManager');
     const iface = String(req.body?.interface || '').trim();
     if (!iface) {return res.status(400).json({ error: 'interface is required' });}
-    const existing = await manager.print(req.params.id, '/interface/pppoe-server/server',
-      '.id,interface,service-name');
-    if (existing.some((entry) => entry.interface === iface)) {
-      return res.json({ success: true, status: 'exists', interface: iface });
-    }
     await manager.executeCommand(req.params.id, '/interface/pppoe-server/server/add', {
       name: String(req.body?.name || `pppoe-${iface}`).slice(0, 64),
       interface: iface,
