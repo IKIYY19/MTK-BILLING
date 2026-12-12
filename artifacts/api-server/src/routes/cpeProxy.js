@@ -118,9 +118,11 @@ function rewriteLocation(location) {
 
 function rewriteHtml(html) {
   let out = html;
-  out = out.replace(/<head([^>]*)>/i, (match) => `${match}<base href="${BASE}/">`);
+  // Rewrite the upstream's absolute paths first, then inject the base tag.
+  // Injecting first would let the href regex double-prefix the base itself.
   out = out.replace(/(href|src|action)\s*=\s*["']\//gi, `$1="${BASE}/`);
   out = out.replace(/url\(\s*\//gi, `url(${BASE}/`);
+  out = out.replace(/<head([^>]*)>/i, (match) => `${match}<base href="${BASE}/">`);
   return out;
 }
 
