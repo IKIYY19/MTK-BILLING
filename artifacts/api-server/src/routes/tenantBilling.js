@@ -5,7 +5,7 @@
 
 const express = require("express");
 const router = express.Router();
-const { authenticate } = require("../middleware/auth");
+const { authenticate, requireRole, ROLES } = require("../middleware/auth");
 const tenantBilling = require("../services/tenantBillingService");
 const { audit } = require("../utils/audit");
 
@@ -57,6 +57,21 @@ router.post("/checkout", async (req, res) => {
       details: { plan, amount: result.amount, reference: result.reference },
     });
     res.json(result);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+// Admin reconciliation for a payment Safaricom confirmed but whose callback
+// lost the receipt metadata (the STK query endpoint never returns it).
+router.post("/reconcile", requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const { payment_id, mpesa_receipt } = req.body || {};
+    if (!payment_id || !mpesa_receipt) {
+      return res.status(400).json({ error: "payment_id and mpesa_receipt are required" });
+    }
+    const result = await tenantBilling.reconcilePayment(payment_id, String(mpesa_receipt));
+    res.json({ success: true, ...result });
   } catch (e) {
     res.status(e.status || 500).json({ error: e.message });
   }

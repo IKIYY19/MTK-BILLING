@@ -771,7 +771,8 @@ async function handleMpesaCallback(req, res) {
 
     // Safaricom sends Amount/MpesaReceiptNumber inside CallbackMetadata.Item[],
     // both here and in the STK query response. Normalize before any decision.
-    let verification = MpesaService.normalizeStkResult(callback, checkoutRequestId);
+    const resultFromCallback = MpesaService.normalizeStkResult(callback, checkoutRequestId);
+    let verification = resultFromCallback;
     if (verification.success) {
       // A callback is not authenticated. Confirm it against Daraja; if the
       // query is still pending, leave the session for status polling.
@@ -782,7 +783,16 @@ async function handleMpesaCallback(req, res) {
         // pending query must not discard a callback that already carries a
         // receipt and amount — that left real payments stuck in processing.
         if (queried.checkoutRequestId === checkoutRequestId && queried.resultCode !== null) {
-          verification = queried;
+          // The STK query response has no CallbackMetadata, so it never carries
+          // the receipt/amount/phone. Keep those from the real callback rather
+          // than replacing them with an empty result.
+          verification = { ...queried };
+          if (!verification.mpesaReceipt && resultFromCallback.mpesaReceipt) {
+            verification.mpesaReceipt = resultFromCallback.mpesaReceipt;
+            verification.amount = verification.amount ?? resultFromCallback.amount;
+            verification.phone = verification.phone ?? resultFromCallback.phone;
+            verification.transactionDate = verification.transactionDate ?? resultFromCallback.transactionDate;
+          }
         }
       } catch (queryError) {
         console.error('M-Pesa callback verification error:', queryError.message);

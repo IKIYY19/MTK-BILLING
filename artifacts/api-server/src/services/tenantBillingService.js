@@ -289,7 +289,10 @@ async function handleCallback(checkoutRequestId, verification) {
     if (!payment) {
       return false;
     }
-    if (verification.success && verification.mpesaReceipt) {
+    const resultCode = verification.resultCode === null || verification.resultCode === undefined
+      ? null
+      : String(verification.resultCode);
+    if (verification.success) {
       const expected = Math.round(Number(payment.amount) * 100);
       const received = Math.round(Number(verification.amount || 0) * 100);
       if (received && received !== expected) {
@@ -300,13 +303,39 @@ async function handleCallback(checkoutRequestId, verification) {
         return true;
       }
       await finalizePayment(payment, verification);
-    } else if (verification.resultCode !== null && verification.resultCode !== 0) {
+    } else if (resultCode !== null && resultCode !== '0') {
       await db.query(
         "UPDATE tenant_platform_payments SET status='failed', provider_response=$2 WHERE id=$1",
         [payment.id, JSON.stringify(verification)],
       );
     }
     return true;
+  });
+}
+
+/**
+ * Finalise a payment Safaricom confirmed but whose callback lost the receipt
+ * metadata. The receipt is taken from the customer's M-Pesa confirmation SMS.
+ */
+async function reconcilePayment(paymentId, mpesaReceipt) {
+  return withSystemTenant(async () => {
+    const db = getDb();
+    const result = await db.query(
+      "SELECT * FROM tenant_platform_payments WHERE id = $1",
+      [paymentId],
+    );
+    const payment = result.rows[0];
+    if (!payment) {
+      throw Object.assign(new Error("Payment not found"), { status: 404 });
+    }
+    if (payment.status === "paid") {return { alreadyPaid: true };}
+    return finalizePayment(payment, {
+      success: true,
+      resultCode: "0",
+      mpesaReceipt: String(mpesaReceipt || ""),
+      amount: payment.amount,
+      description: "Reconciled with M-Pesa receipt from confirmation SMS",
+    });
   });
 }
 
@@ -339,4 +368,5 @@ module.exports = {
   startPayment,
   handleCallback,
   verifyPayment,
+  reconcilePayment,
 };
