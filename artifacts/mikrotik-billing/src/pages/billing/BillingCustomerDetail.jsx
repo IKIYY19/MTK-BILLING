@@ -235,6 +235,16 @@ export function BillingCustomerDetail() {
     });
   };
 
+  const fmtDuration = (start, stop) => {
+    if (!start || !stop) {return "—";}
+    const minutes = Math.max(0, Math.round((new Date(stop) - new Date(start)) / 60000));
+    if (minutes < 60) {return `${minutes} min`;}
+    const hours = Math.floor(minutes / 60);
+    const remainder = minutes % 60;
+    if (hours < 24) {return `${hours}h ${remainder}m`;}
+    return `${Math.floor(hours / 24)}d ${hours % 24}h ${remainder}m`;
+  };
+
   const statusColor = (s) => {
     const map = {
       paid: "bg-green-600/20 text-green-400",
@@ -488,9 +498,7 @@ export function BillingCustomerDetail() {
                         {session.acctstoptime ? fmtWhen(session.acctstoptime) : "Still online"}
                       </td>
                       <td className="px-4 py-2 text-slate-300">
-                        {session.acctsessiontime
-                          ? `${Math.round(Number(session.acctsessiontime) / 60)} min`
-                          : "—"}
+                        {fmtDuration(session.acctstarttime, session.acctstoptime)}
                       </td>
                       <td className="px-4 py-2 text-slate-300">{session.framedipaddress || "—"}</td>
                     </tr>
