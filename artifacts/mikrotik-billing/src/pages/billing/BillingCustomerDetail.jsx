@@ -56,6 +56,7 @@ export function BillingCustomerDetail() {
   const [paystackModal, setPaystackModal] = useState(false);
   const [paymentDropdown, setPaymentDropdown] = useState(false);
   const [presence, setPresence] = useState(null);
+  const [sessions, setSessions] = useState([]);
   const [branches, setBranches] = useState([]);
 
   useEffect(() => {
@@ -82,6 +83,13 @@ export function BillingCustomerDetail() {
     fetchPresence();
     const interval = setInterval(fetchPresence, 5000);
     return () => { mounted = false; clearInterval(interval); };
+  }, [id]);
+
+  useEffect(() => {
+    axios
+      .get(`${API}/radius/accounting/customer/${id}`)
+      .then(({ data }) => setSessions(Array.isArray(data) ? data : []))
+      .catch(() => setSessions([]));
   }, [id]);
 
   const fetchCustomer = async () => {
@@ -217,6 +225,16 @@ export function BillingCustomerDetail() {
   const totalPaid = customer.payments?.reduce((s, p) => s + p.amount, 0) || 0;
   const outstanding = totalBilled - totalPaid;
 
+  const fmtWhen = (value) => {
+    if (!value) {return "—";}
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {return "—";}
+    return date.toLocaleString(undefined, {
+      year: "numeric", month: "short", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", hour12: true,
+    });
+  };
+
   const statusColor = (s) => {
     const map = {
       paid: "bg-green-600/20 text-green-400",
@@ -260,7 +278,15 @@ export function BillingCustomerDetail() {
                 ? "bg-emerald-600/20 text-emerald-400"
                 : "bg-zinc-600/20 text-zinc-400"
             }`}
-            title={presence?.ip_address ? `IP ${presence.ip_address}` : "No live session"}
+            title={[
+              presence?.ip_address ? `IP ${presence.ip_address}` : null,
+              presence?.is_online && presence?.session_started_at
+                ? `Online since ${fmtWhen(presence.session_started_at)}`
+                : null,
+              presence?.last_offline_at
+                ? `Last online ${fmtWhen(presence.last_offline_at)}`
+                : null,
+            ].filter(Boolean).join(" · ") || "No session history"}
           >
             <span className={`w-2 h-2 rounded-full ${presence?.is_online ? "bg-emerald-400" : "bg-zinc-500"}`} />
             {presence?.is_online ? "Online" : "Offline"}
@@ -400,6 +426,80 @@ export function BillingCustomerDetail() {
             KES {outstanding.toFixed(2)}
           </div>
         </div>
+      </div>
+
+      {/* Connectivity */}
+      <div className="bg-slate-800 border border-slate-700 rounded-lg mb-8">
+        <div className="p-4 border-b border-slate-700 flex items-center justify-between">
+          <h3 className="text-white font-semibold flex items-center gap-2">
+            <Activity className="w-4 h-4" /> Connectivity
+          </h3>
+          <span
+            className={`px-2 py-1 rounded text-xs flex items-center gap-1.5 ${
+              presence?.is_online
+                ? "bg-emerald-600/20 text-emerald-400"
+                : "bg-zinc-600/20 text-zinc-400"
+            }`}
+          >
+            <span className={`w-2 h-2 rounded-full ${presence?.is_online ? "bg-emerald-400" : "bg-zinc-500"}`} />
+            {presence?.is_online ? "Online now" : "Offline"}
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 p-4">
+          <div>
+            <div className="text-xs text-slate-400 mb-1">Came back online</div>
+            <div className="text-white text-sm">
+              {presence?.is_online && presence?.session_started_at
+                ? fmtWhen(presence.session_started_at)
+                : "—"}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400 mb-1">Last online (disconnected)</div>
+            <div className="text-white text-sm">
+              {presence?.last_offline_at ? fmtWhen(presence.last_offline_at) : "—"}
+            </div>
+          </div>
+          <div>
+            <div className="text-xs text-slate-400 mb-1">IP address</div>
+            <div className="text-white text-sm">{presence?.ip_address || "—"}</div>
+          </div>
+        </div>
+        {sessions.length > 0 && (
+          <div className="border-t border-slate-700">
+            <div className="px-4 py-2 text-xs text-slate-400 uppercase tracking-wider">
+              Recent sessions
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-slate-400 text-xs">
+                  <tr>
+                    <th className="text-left px-4 py-2 font-medium">Came online</th>
+                    <th className="text-left px-4 py-2 font-medium">Went offline</th>
+                    <th className="text-left px-4 py-2 font-medium">Duration</th>
+                    <th className="text-left px-4 py-2 font-medium">IP</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessions.slice(0, 8).map((session, index) => (
+                    <tr key={session.acctsessionid || index} className="border-t border-slate-700/60">
+                      <td className="px-4 py-2 text-white">{fmtWhen(session.acctstarttime)}</td>
+                      <td className="px-4 py-2 text-slate-300">
+                        {session.acctstoptime ? fmtWhen(session.acctstoptime) : "Still online"}
+                      </td>
+                      <td className="px-4 py-2 text-slate-300">
+                        {session.acctsessiontime
+                          ? `${Math.round(Number(session.acctsessiontime) / 60)} min`
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-2 text-slate-300">{session.framedipaddress || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

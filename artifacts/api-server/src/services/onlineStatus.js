@@ -245,10 +245,12 @@ async function getPresence(customerId = null, connectionId = null) {
     routerSessions.errors = [{ error: error.message }];
   }
   for (const [customerIdKey, session] of Object.entries(routerSessions.online)) {
+    // Keep the RADIUS last_offline_at: it records when the previous session
+    // ended, which is still useful while a new session is live.
     presence[customerIdKey] = {
+      ...presence[customerIdKey],
       is_online: true,
       session_started_at: session.connected_at,
-      last_offline_at: null,
       ip_address: session.address,
       router_name: session.router_name,
       username: session.username,

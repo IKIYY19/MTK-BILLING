@@ -400,9 +400,21 @@ router.get("/accounting/online", async (req, res) => {
 
 router.get("/accounting/customer/:customerId", async (req, res) => {
   try {
-    const result = await getDb().query(
-      `SELECT * FROM radacct WHERE customer_id = $1 ORDER BY acctstarttime DESC LIMIT 100`,
+    // RADIUS accounting rows are keyed by username, not customer_id.
+    // Resolve the customer's PPPoE/hotspot usernames from their subscriptions.
+    const subs = await getDb().query(
+      `SELECT pppoe_username, hotspot_username FROM subscriptions WHERE customer_id = $1`,
       [req.params.customerId],
+    );
+    const usernames = [...new Set(
+      subs.rows.flatMap((row) => [row.pppoe_username, row.hotspot_username]),
+    )].filter(Boolean);
+    if (!usernames.length) {return res.json([]);}
+    const placeholders = usernames.map((_, index) => `$${index + 1}`).join(", ");
+    const result = await getDb().query(
+      `SELECT * FROM radacct WHERE username IN (${placeholders})
+       ORDER BY acctstarttime DESC LIMIT 100`,
+      usernames,
     );
     res.json(result.rows);
   } catch (e) {
