@@ -98,7 +98,7 @@ async function getStatus(tenantId) {
         [tenantId],
       );
       const payments = await db.query(
-        `SELECT id, plan, amount, reference, status, mpesa_receipt, created_at, paid_at
+        `SELECT id, plan, amount, reference, status, mpesa_receipt, provider_response, created_at, paid_at
          FROM tenant_platform_payments WHERE tenant_id = $1
          ORDER BY created_at DESC LIMIT 10`,
         [tenantId],
