@@ -353,8 +353,8 @@ const subscriptions = {
        last_sync_status = COALESCE($13, last_sync_status), last_sync_error = $14,
        last_radius_sync_status = COALESCE($15, last_radius_sync_status), last_radius_sync_error = $16,
         paused_at = $17, pause_until = $18, pause_reason = $19,
-        plan_id = COALESCE($21, plan_id),
-        updated_at = CURRENT_TIMESTAMP WHERE id = $20 RETURNING *`,
+        plan_id = COALESCE($20, plan_id),
+        updated_at = CURRENT_TIMESTAMP WHERE id = $21 RETURNING *`,
 
       [
         data.status,
