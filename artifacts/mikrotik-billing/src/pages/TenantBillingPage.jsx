@@ -255,6 +255,11 @@ export function TenantBillingPage() {
                       {p.reference} · {new Date(p.created_at).toLocaleString()}
                       {p.mpesa_receipt ? ` · ${p.mpesa_receipt}` : ""}
                     </div>
+                    {p.status === "failed" && p.provider_response?.description && (
+                      <div className="text-amber-400/80 text-xs mt-0.5">
+                        {p.provider_response.description}
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
