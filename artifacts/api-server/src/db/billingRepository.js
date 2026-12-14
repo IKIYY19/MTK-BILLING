@@ -38,6 +38,17 @@ const customers = {
     const dataRes = await db.query(
       `SELECT c.*,
         (SELECT COUNT(*) FROM subscriptions WHERE customer_id = c.id) as subscription_count,
+        (SELECT json_build_object(
+           'id', s.id, 'plan_id', s.plan_id, 'status', s.status,
+           'pppoe_username', s.pppoe_username, 'end_date', s.end_date,
+           'plan', json_build_object(
+             'id', sp.id, 'name', sp.name, 'price', sp.price,
+             'speed_up', sp.speed_up, 'speed_down', sp.speed_down
+           )
+         )
+         FROM subscriptions s LEFT JOIN service_plans sp ON sp.id = s.plan_id
+         WHERE s.customer_id = c.id AND s.status = 'active'
+         ORDER BY s.created_at DESC LIMIT 1) as subscription,
         (SELECT COALESCE(SUM(i.total - COALESCE((SELECT SUM(GREATEST(p.amount - COALESCE(p.refund_amount, 0), 0)) FROM payments p WHERE p.invoice_id = i.id), 0)), 0)
          FROM invoices i WHERE i.customer_id = c.id AND i.status != 'paid') as outstanding_balance
        FROM customers c ${whereClause}

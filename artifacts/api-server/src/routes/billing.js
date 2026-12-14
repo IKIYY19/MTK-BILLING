@@ -22,6 +22,7 @@ router.use((req, res, next) => {
 });
 
 const billing = require("../services/billingData");
+const validity = require("../services/validity");
 const PPPoEProvisioner = require("../utils/pppoeProvisioner");
 const notificationService = require("../services/notificationService");
 const db = global.dbAvailable ? global.db : require("../db/memory");
@@ -399,8 +400,16 @@ router.put("/customers/:id", async (req, res) => {
               (s) => s.customer_id === req.params.id && s.status === "active",
             ) || null;
         if (existingSub) {
+          // A plan change starts a fresh billing cycle. Keeping the old
+          // end_date leaves the subscription expired even though status says
+          // active, which makes the UI report "no active subscription".
+          const plan = await billing.getPlanById(req.body.plan_id);
+          const startDate = new Date().toISOString();
           await billing.updateSubscription(existingSub.id, {
             plan_id: req.body.plan_id,
+            status: "active",
+            start_date: startDate,
+            end_date: validity.endDate(plan || {}, startDate) || null,
           });
           // A plan change changes speed/burst/quota, so re-push to both
           // RADIUS and the router immediately.
