@@ -592,11 +592,18 @@ async function getPaymentById(id) {
   return payments.find((payment) => payment.id === id) || null;
 }
 
-async function createPayment(data) {
+async function createPayment(data, client = null) {
   const backend = getBackend();
-  const payment = usesRepositoryBackend()
-    ? await getPaymentById((await backend.payments.create(data)).id)
-    : normalizePayment(await backend.createPayment(data));
+  let payment;
+  if (usesRepositoryBackend()) {
+    const created = await backend.payments.create(data, null, client);
+    // Inside a transaction the caller holds an uncommitted client, so a
+    // separate getPaymentById() could not see the new row. Use the returned
+    // row directly and let the caller enrich it after commit.
+    payment = client ? created : await getPaymentById(created.id);
+  } else {
+    payment = normalizePayment(await backend.createPayment(data));
+  }
 
   if (payment && !data?.skip_webhook) {
     setImmediate(() => {

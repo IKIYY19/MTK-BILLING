@@ -100,6 +100,11 @@ const billingMigrations = [
     notes TEXT,
     received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
   )`,
+  // A gateway transaction ID (e.g. M-Pesa CheckoutRequestID) identifies one
+  // payment. The partial unique index stops duplicate callbacks from writing
+  // a second payment row even if application-level checks race.
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_payments_gateway_transaction_id
+   ON payments (gateway_transaction_id) WHERE gateway_transaction_id IS NOT NULL`,
 
   // Credit Notes
   `CREATE TABLE IF NOT EXISTS credit_notes (

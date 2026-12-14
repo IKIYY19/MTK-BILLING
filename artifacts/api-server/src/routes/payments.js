@@ -22,6 +22,43 @@ const alertSystem = require('../services/alertSystem');
 const autoProvision = require('../services/autoProvision');
 const { audit } = require('../utils/audit');
 const { requireRole, requirePermission, ROLES } = require('../middleware/auth');
+const { withTenantTransaction } = require('../db');
+const { withSystemTenant } = require('../db/tenantScope');
+
+/**
+ * Claim a gateway session and record its payment in one database transaction.
+ * The conditional claim makes duplicate callbacks a no-op: only the first
+ * caller can flip a pending session to "processing", and the unique partial
+ * index on payments.gateway_transaction_id is a second line of defence.
+ */
+async function recordSessionPaymentAtomic(session, mpesaReceipt, phone, extra = {}) {
+  const checkoutRequestId = session.checkout_request_id || session.checkoutRequestId;
+  if (!checkoutRequestId) {return null;}
+
+  return withSystemTenant(() => withTenantTransaction(async (client) => {
+    const claimed = await paymentSessions.claimForCompletion(checkoutRequestId, client);
+    if (!claimed) {return null;}
+
+    const payment = await billing.createPayment({
+      invoice_id: claimed.invoice_id,
+      customer_id: claimed.customer_id,
+      amount: claimed.amount,
+      method: claimed.method || 'mpesa_stk',
+      reference: mpesaReceipt,
+      gateway_transaction_id: checkoutRequestId,
+      notes: `M-Pesa STK Push - ${phone || claimed.phone}`,
+      ...extra,
+    }, client);
+
+    await paymentSessions.markCompleted(checkoutRequestId, {
+      payment_id: payment.id,
+      mpesaReceipt,
+      provider_response: extra.provider_response,
+    }, client);
+
+    return payment;
+  }));
+}
 
 const router = express.Router();
 const webhookRouter = express.Router();
@@ -233,21 +270,16 @@ async function finalizeSessionPayment(session, mpesaReceipt, phone) {
     return billing.getPaymentById(session.payment_id);
   }
 
-  const payment = await billing.createPayment({
-    invoice_id: session.invoice_id,
-    customer_id: session.customer_id,
-    amount: session.amount,
-    method: session.method || 'mpesa_stk',
-    reference: mpesaReceipt,
-    gateway_transaction_id: session.checkout_request_id || session.checkoutRequestId,
-    notes: `M-Pesa STK Push - ${phone || session.phone}`,
-  });
+  const checkoutRequestId = session.checkout_request_id || session.checkoutRequestId;
+  let payment = await recordSessionPaymentAtomic(session, mpesaReceipt, phone);
+  if (!payment) {
+    // Another concurrent request won the claim; return the payment it saved.
+    const settled = await paymentSessions.findByCheckoutRequestId(checkoutRequestId);
+    return settled?.payment_id ? billing.getPaymentById(settled.payment_id) : null;
+  }
 
-  await paymentSessions.markCompleted(session.checkout_request_id || session.checkoutRequestId, {
-    payment_id: payment.id,
-    mpesaReceipt,
-  });
-
+  // Re-read after commit so customer/invoice joins are included.
+  payment = await billing.getPaymentById(payment.id) || payment;
   const customer = payment.customer || await billing.getCustomerById(payment.customer_id);
   const invoice = payment.invoice || await billing.getInvoiceById(payment.invoice_id);
   if (customer?.phone) {
@@ -794,31 +826,26 @@ async function handleMpesaCallback(req, res) {
       verification.mpesaReceipt &&
       Math.round(Number(verification.amount) * 100) === Math.round(Number(pending.amount) * 100)
     ) {
-        const payment = await billing.createPayment({
-          invoice_id: pending.invoice_id,
-          customer_id: pending.customer_id,
-          amount: pending.amount,
-          method: 'mpesa_stk',
-          reference: verification.mpesaReceipt,
-          gateway_transaction_id: checkoutRequestId,
-          notes: `M-Pesa STK Push - ${pending.phone}`,
-        });
-
-        await paymentSessions.markCompleted(checkoutRequestId, {
-          payment_id: payment.id,
-          mpesaReceipt: verification.mpesaReceipt,
+        const payment = await recordSessionPaymentAtomic(pending, verification.mpesaReceipt, pending.phone, {
           provider_response: { callback, verification },
         });
 
-        const customer = payment.customer || await billing.getCustomerById(payment.customer_id);
-        const invoice = payment.invoice || await billing.getInvoiceById(payment.invoice_id);
+        if (!payment) {
+          // Duplicate callback: the first one already claimed this session and
+          // recorded the payment. Never credit the customer a second time.
+          return res.json({ ResultCode: 0, ResultDesc: 'Success' });
+        }
+
+        const enriched = await billing.getPaymentById(payment.id) || payment;
+        const customer = enriched.customer || await billing.getCustomerById(enriched.customer_id);
+        const invoice = enriched.invoice || await billing.getInvoiceById(enriched.invoice_id);
         if (customer?.phone) {
-          notificationService.triggerSMS('payment_received', { customer, invoice, payment }).catch((error) => {
+          notificationService.triggerSMS('payment_received', { customer, invoice, payment: enriched }).catch((error) => {
             console.error('SMS error:', error.message);
           });
         }
 
-        autoProvision.autoProvisionOnPayment(payment).catch(err => console.error('Auto-provision error:', err.message));
+        autoProvision.autoProvisionOnPayment(enriched).catch(err => console.error('Auto-provision error:', err.message));
     }
 
     res.json({ ResultCode: 0, ResultDesc: 'Success' });

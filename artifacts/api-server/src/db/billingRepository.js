@@ -627,10 +627,11 @@ const invoices = {
 
 // ─── PAYMENTS ───
 const payments = {
-  async generateReceiptNumber() {
+  async generateReceiptNumber(client = null) {
+    const executor = client || db;
     const now = new Date();
     const prefix = `RCP-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
-    const result = await db.query(
+    const result = await executor.query(
       `SELECT COUNT(*) FROM payments WHERE receipt_number LIKE $1`,
       [`${prefix}%`],
     );
@@ -671,11 +672,12 @@ const payments = {
     return { data: result.rows, total, page, limit };
   },
 
-  async create(data, userId = null) {
+  async create(data, userId = null, client = null) {
+    const executor = client || db;
     const id = uuidv4();
-    const receiptNumber = await this.generateReceiptNumber();
+    const receiptNumber = await this.generateReceiptNumber(executor);
 
-    const result = await db.query(
+    const result = await executor.query(
       `INSERT INTO payments (id, invoice_id, customer_id, amount, method, reference, receipt_number, gateway_transaction_id, notes, tenant_id)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
       [
@@ -693,12 +695,12 @@ const payments = {
     );
 
     if (data.invoice_id) {
-      const paymentTotal = await db.query(
+      const paymentTotal = await executor.query(
         `SELECT COALESCE(SUM(GREATEST(amount - COALESCE(refund_amount, 0), 0)), 0) as total
          FROM payments WHERE invoice_id = $1`,
         [data.invoice_id],
       );
-      const invoice = await db.query("SELECT total FROM invoices WHERE id = $1", [
+      const invoice = await executor.query("SELECT total FROM invoices WHERE id = $1", [
         data.invoice_id,
       ]);
       if (invoice.rows.length > 0) {
@@ -706,7 +708,7 @@ const payments = {
         const total = parseFloat(invoice.rows[0].total);
         const newStatus =
           paid >= total ? "paid" : paid > 0 ? "partial" : "pending";
-        await db.query(
+        await executor.query(
           `UPDATE invoices SET paid_amount = $1, status = $2, paid_at = $3,
            updated_at = CURRENT_TIMESTAMP WHERE id = $4`,
           [

@@ -181,7 +181,39 @@ async function ensureAppRole() {
   }
 }
 
+/**
+ * Runs multiple queries on one dedicated client inside a single transaction.
+ * Used for operations that must be atomic, e.g. recording a payment and
+ * claiming the gateway session that caused it.
+ */
+async function withTenantTransaction(callback) {
+  const tenantId = getTenantId();
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    if (tenantId && appRoleAvailable) {
+      await client.query(`SET LOCAL ROLE ${APP_ROLE}`);
+    }
+    await client.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+      tenantId,
+    ]);
+    const result = await callback(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      // Connection may be closed; release() still returns it to the pool.
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
+  withTenantTransaction,
   query: async (text, params) => {
     try {
       return await scopedQuery(text, params);

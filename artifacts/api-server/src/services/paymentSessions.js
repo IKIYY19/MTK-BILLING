@@ -85,12 +85,44 @@ async function findByCheckoutRequestId(checkoutRequestId) {
   return normalizeSession(fallbackSessions.get(checkoutRequestId) || null);
 }
 
-async function markCompleted(checkoutRequestId, updates = {}) {
-  const current = await findByCheckoutRequestId(checkoutRequestId);
-  if (!current) {return null;}
+/**
+ * Atomically claim a session for completion. Only one caller can flip a
+ * pending session to "processing"; duplicate callbacks get null back and
+ * must not create another payment.
+ */
+async function claimForCompletion(checkoutRequestId, client = null) {
+  if (!checkoutRequestId) {return null;}
 
   if (useDatabase()) {
-    const result = await global.db.query(
+    const executor = client || global.db;
+    const result = await executor.query(
+      `UPDATE payment_sessions
+       SET status = 'processing', updated_at = CURRENT_TIMESTAMP
+       WHERE checkout_request_id = $1
+         AND payment_id IS NULL
+         AND status NOT IN ('processing', 'completed')
+       RETURNING *`,
+      [checkoutRequestId],
+    );
+    return normalizeSession(result.rows[0] || null);
+  }
+
+  const current = fallbackSessions.get(checkoutRequestId);
+  if (!current || current.payment_id || current.status === 'processing' || current.status === 'completed') {
+    return null;
+  }
+  const claimed = { ...current, status: 'processing', updated_at: new Date().toISOString() };
+  fallbackSessions.set(checkoutRequestId, claimed);
+  return normalizeSession(claimed);
+}
+
+async function markCompleted(checkoutRequestId, updates = {}, client = null) {
+  const current = client ? null : await findByCheckoutRequestId(checkoutRequestId);
+  if (!client && !current) {return null;}
+
+  if (useDatabase()) {
+    const executor = client || global.db;
+    const result = await executor.query(
       `UPDATE payment_sessions
        SET status = $1,
            mpesa_receipt = COALESCE($2, mpesa_receipt),
@@ -159,6 +191,7 @@ async function markFailed(checkoutRequestId, updates = {}) {
 module.exports = {
   savePending,
   findByCheckoutRequestId,
+  claimForCompletion,
   markCompleted,
   markFailed,
 };
