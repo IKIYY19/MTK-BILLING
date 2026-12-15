@@ -773,4 +773,118 @@ function normalizeDisabled(value) {
   return value === true || value === 'true' || value === 'yes';
 }
 
+// ── FIRMWARE MANAGEMENT ─────────────────────────────────────────────────────
+// All firmware operations run as RouterOS scripts because the API does not
+// expose /system/package/update/check as a command on every RouterOS build.
+
+async function routerScript(id, script, name) {
+  const manager = require('../services/routerConnectionManager');
+  return manager.executeScript(id, script, {
+    name: name || `firmware-${Date.now()}`,
+  });
+}
+
+async function readFirmware(id) {
+  const manager = require('../services/routerConnectionManager');
+  const safePrint = (path, props) =>
+    manager.print(id, path, props).catch(() => []);
+
+  const [resource, routerboard, packages, update] = await Promise.all([
+    safePrint('/system/resource', '.proplist=version,board-name,model,uptime,architecture-name,free-hdd-space,total-hdd-space'),
+    safePrint('/system/routerboard', '.proplist=model,board-name,version,current-firmware,upgrade-firmware,serial-number,firmware-type'),
+    safePrint('/system/package', '.proplist=name,version,enabled'),
+    safePrint('/system/package/update', '.proplist=status,installed-version,latest-version,channel'),
+  ]);
+
+  return {
+    resource: resource[0] || null,
+    routerboard: routerboard[0] || null,
+    packages,
+    update: update[0] || null,
+  };
+}
+
+router.get('/:id/firmware', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    res.json({ success: true, ...(await readFirmware(req.params.id)) });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+router.post('/:id/firmware/check', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    await routerScript(req.params.id, '/system package update check', `fw-check-${Date.now()}`);
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    const firmware = await readFirmware(req.params.id);
+    res.json({ success: true, ...firmware });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+router.post('/:id/firmware/update', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    // Installs the latest version from the configured channel and reboots.
+    const result = await routerScript(
+      req.params.id,
+      '/system package update install',
+      `fw-update-${Date.now()}`,
+    );
+    res.json({
+      success: true,
+      rebooting: true,
+      message: 'Firmware update started. The router will reboot and reconnect shortly.',
+      result,
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+router.post('/:id/firmware/downgrade', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const version = String(req.body?.version || '').trim();
+    if (!/^\d+\.\d+(\.\d+)?$/.test(version)) {
+      return res.status(400).json({ error: 'Enter a valid version, e.g. 7.24.2' });
+    }
+    const firmware = await readFirmware(req.params.id);
+    const arch = String(firmware.resource?.architecture-name || 'mipsbe').toLowerCase();
+    const packageName = `routeros-${arch}-${version}.npk`;
+    const url = `https://download.mikrotik.com/routeros/${version}/${packageName}`;
+    const script = [
+      `/tool fetch mode=https url="${url}" dst-path="${packageName}"`,
+      '/system package downgrade',
+    ].join('\n');
+    const result = await routerScript(req.params.id, script, `fw-downgrade-${Date.now()}`);
+    res.json({
+      success: true,
+      rebooting: true,
+      version,
+      message: `Downgrade to ${version} started. The router will reboot.`,
+      result,
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+router.post('/:id/firmware/routerboot-upgrade', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const result = await routerScript(
+      req.params.id,
+      '/system routerboard upgrade',
+      `fw-routerboot-${Date.now()}`,
+    );
+    res.json({
+      success: true,
+      rebooting: true,
+      message: 'RouterBOOT firmware upgrade started. Reboot the router to apply it.',
+      result,
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 module.exports = router;

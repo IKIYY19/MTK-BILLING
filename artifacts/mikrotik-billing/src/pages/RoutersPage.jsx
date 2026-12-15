@@ -48,6 +48,7 @@ const serverUrlError = (value) => {
 const TABS = [
   { id: "link", label: "Link Router", icon: Link2 },
   { id: "routers", label: "All Routers", icon: Server },
+  { id: "firmware", label: "Firmware", icon: Download },
 ];
 
 export default function RoutersPage() {
@@ -60,6 +61,10 @@ export default function RoutersPage() {
   };
   const [activeTab, setActiveTab] = useState("routers");
   const [loading, setLoading] = useState(true);
+  const [firmwareRouter, setFirmwareRouter] = useState("");
+  const [firmware, setFirmware] = useState(null);
+  const [firmwareBusy, setFirmwareBusy] = useState(false);
+  const [downgradeVersion, setDowngradeVersion] = useState("");
 
   // Router list state
   const [routers, setRouters] = useState([]);
@@ -135,6 +140,35 @@ export default function RoutersPage() {
     } catch (e) {
       toast.error(e.response?.data?.error || "Could not load tunnel status");
     } finally { setTunnelsLoading(false); }
+  };
+
+  // ── Firmware management ──────────────────────────────────────────────────
+  const loadFirmware = async (id) => {
+    if (!id) { return; }
+    setFirmwareBusy(true);
+    try {
+      const { data } = await axios.get(`${API}/mikrotik/${id}/firmware`);
+      setFirmware(data);
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Could not read firmware info");
+    } finally { setFirmwareBusy(false); }
+  };
+
+  const firmwareAction = async (action, body = {}, confirmText = "") => {
+    if (!firmwareRouter) { toast.error("Select a router first"); return; }
+    if (confirmText && !window.confirm(confirmText)) { return; }
+    setFirmwareBusy(true);
+    try {
+      const { data } = await axios.post(`${API}/mikrotik/${firmwareRouter}/firmware/${action}`, body);
+      toast.success(data.message || "Firmware action started");
+      if (data.rebooting) {
+        toast.warning("Router is rebooting — wait about a minute before checking again");
+      } else {
+        await loadFirmware(firmwareRouter);
+      }
+    } catch (e) {
+      toast.error(e.response?.data?.error || e.message || "Firmware action failed");
+    } finally { setFirmwareBusy(false); }
   };
 
   const createTunnel = async (connectionId, routerName) => {
@@ -599,6 +633,102 @@ export default function RoutersPage() {
           </button>
         ))}
       </div>
+
+      {/* FIRMWARE TAB */}
+      {activeTab === "firmware" && (
+        <div className="space-y-4">
+          <Card className="bg-zinc-900/60 border-zinc-800/50">
+            <CardHeader>
+              <CardTitle className="text-white flex items-center gap-2">
+                <Download className="w-4 h-4" /> MikroTik Firmware
+              </CardTitle>
+              <CardDescription className="text-zinc-500">
+                Check, update, or downgrade RouterOS firmware. Firmware changes reboot the router — all clients will briefly disconnect.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-3 items-center">
+                <select
+                  value={firmwareRouter}
+                  onChange={(e) => { setFirmwareRouter(e.target.value); setFirmware(null); loadFirmware(e.target.value); }}
+                  className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white"
+                >
+                  <option value="">Select a router…</option>
+                  {routers.filter(r => r.linked_mikrotik_connection_id).map(r => (
+                    <option key={r.id} value={r.linked_mikrotik_connection_id}>{r.name || r.identity || r.ip_address}</option>
+                  ))}
+                </select>
+                <Button variant="outline" onClick={() => loadFirmware(firmwareRouter)} disabled={!firmwareRouter || firmwareBusy} className="gap-2">
+                  <RefreshCw className={`w-4 h-4 ${firmwareBusy ? "animate-spin" : ""}`} /> Refresh
+                </Button>
+                <Button variant="outline" onClick={() => firmwareAction("check", {}, "Check for a newer RouterOS version?")} disabled={!firmwareRouter || firmwareBusy} className="gap-2">
+                  <Activity className="w-4 h-4" /> Check for updates
+                </Button>
+              </div>
+
+              {firmware && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="bg-zinc-800/50 rounded-lg p-3">
+                    <p className="text-xs text-zinc-500">Installed RouterOS</p>
+                    <p className="text-lg font-bold text-white">{firmware.resource?.version || firmware.update?.installed-version || "—"}</p>
+                    <p className="text-xs text-zinc-500">{firmware.resource?.board-name || ""} · {firmware.resource?.model || ""}</p>
+                  </div>
+                  <div className="bg-zinc-800/50 rounded-lg p-3">
+                    <p className="text-xs text-zinc-500">Latest available</p>
+                    <p className="text-lg font-bold text-emerald-400">{firmware.update?.latest-version || "—"}</p>
+                    <p className="text-xs text-zinc-500">{firmware.update?.status || "Run check to refresh"}</p>
+                  </div>
+                  <div className="bg-zinc-800/50 rounded-lg p-3">
+                    <p className="text-xs text-zinc-500">RouterBOOT</p>
+                    <p className="text-lg font-bold text-white">{firmware.routerboard?.current-firmware || "—"}</p>
+                    <p className="text-xs text-zinc-500">{firmware.routerboard?.upgrade-firmware || ""}</p>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-3 items-end pt-2 border-t border-zinc-800">
+                <Button
+                  onClick={() => firmwareAction("update", {}, "Install the latest RouterOS version and reboot the router? All clients will disconnect briefly.")}
+                  disabled={!firmwareRouter || firmwareBusy}
+                  className="gap-2 bg-blue-600 hover:bg-blue-500"
+                >
+                  <Download className="w-4 h-4" /> Update to latest
+                </Button>
+                <div className="flex gap-2 items-center">
+                  <input
+                    type="text"
+                    placeholder="e.g. 7.24.2"
+                    value={downgradeVersion}
+                    onChange={(e) => setDowngradeVersion(e.target.value)}
+                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white w-32"
+                  />
+                  <Button
+                    variant="outline"
+                    onClick={() => firmwareAction("downgrade", { version: downgradeVersion }, `Downgrade RouterOS to ${downgradeVersion} and reboot? Downgrades below the factory version are blocked by MikroTik.`)}
+                    disabled={!firmwareRouter || firmwareBusy || !downgradeVersion}
+                    className="gap-2"
+                  >
+                    Downgrade
+                  </Button>
+                </div>
+                <Button
+                  variant="outline"
+                  onClick={() => firmwareAction("routerboot-upgrade", {}, "Upgrade RouterBOOT firmware? A reboot is required to apply it.")}
+                  disabled={!firmwareRouter || firmwareBusy}
+                  className="gap-2"
+                >
+                  <Shield className="w-4 h-4" /> Upgrade RouterBOOT
+                </Button>
+              </div>
+
+              <div className="flex items-start gap-2 text-xs text-amber-400/80 bg-amber-500/10 border border-amber-500/20 rounded-lg p-3">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
+                <span>Firmware changes carry a risk of downtime. Make sure you have physical access or a backup connection before updating or downgrading a remote router.</span>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {/* ALL ROUTERS TAB */}
       {activeTab === "routers" && (
