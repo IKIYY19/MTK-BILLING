@@ -65,6 +65,7 @@ export default function RoutersPage() {
   const [firmware, setFirmware] = useState(null);
   const [firmwareBusy, setFirmwareBusy] = useState(false);
   const [downgradeVersion, setDowngradeVersion] = useState("");
+  const [downgradeVersions, setDowngradeVersions] = useState([]);
 
   // Router list state
   const [routers, setRouters] = useState([]);
@@ -149,6 +150,12 @@ export default function RoutersPage() {
     try {
       const { data } = await axios.get(`${API}/mikrotik/${id}/firmware`);
       setFirmware(data);
+      axios.get(`${API}/mikrotik/${id}/firmware/versions`)
+        .then(({ data: versions }) => {
+          setDowngradeVersions(versions.versions || []);
+          setDowngradeVersion((versions.versions || [])[0]?.version || "");
+        })
+        .catch(() => setDowngradeVersions([]));
     } catch (e) {
       toast.error(e.response?.data?.error || "Could not read firmware info");
     } finally { setFirmwareBusy(false); }
@@ -695,13 +702,16 @@ export default function RoutersPage() {
                   <Download className="w-4 h-4" /> Update to latest
                 </Button>
                 <div className="flex gap-2 items-center">
-                  <input
-                    type="text"
-                    placeholder="e.g. 7.24.2"
+                  <select
                     value={downgradeVersion}
                     onChange={(e) => setDowngradeVersion(e.target.value)}
-                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white w-32"
-                  />
+                    className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white"
+                  >
+                    <option value="">Select lower version…</option>
+                    {downgradeVersions.map((v) => (
+                      <option key={v.version} value={v.version}>RouterOS {v.version}</option>
+                    ))}
+                  </select>
                   <Button
                     variant="outline"
                     onClick={() => firmwareAction("downgrade", { version: downgradeVersion }, `Downgrade RouterOS to ${downgradeVersion} and reboot? Downgrades below the factory version are blocked by MikroTik.`)}

@@ -804,6 +804,42 @@ async function readFirmware(id) {
   };
 }
 
+// Verified against https://download.mikrotik.com for the mipsbe architecture.
+const FIRMWARE_VERSIONS = [
+  '7.25.3', '7.25.2', '7.25.1', '7.25',
+  '7.24.2', '7.24.1', '7.24',
+  '7.23.5', '7.23.4', '7.23.3', '7.23.2', '7.23.1', '7.23',
+  '7.21.2', '7.20.2', '7.19.4', '7.15.3', '7.14.3', '6.49.10',
+];
+
+function compareVersions(a, b) {
+  const parts = (v) => String(v || '').split('.').map((n) => parseInt(n, 10) || 0);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const diff = (x[i] || 0) - (y[i] || 0);
+    if (diff) {return diff;}
+  }
+  return 0;
+}
+
+router.get('/:id/firmware/versions', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const firmware = await readFirmware(req.params.id);
+    const installed = firmware.update?.['installed-version'] ||
+      firmware.resource?.version || '';
+    const versions = FIRMWARE_VERSIONS
+      .filter((v) => compareVersions(v, installed) < 0)
+      .map((version) => ({
+        version,
+        package: `routeros-${String(firmware.resource?.['architecture-name'] || 'mipsbe').toLowerCase()}-${version}.npk`,
+        url: `https://download.mikrotik.com/routeros/${version}/routeros-${String(firmware.resource?.['architecture-name'] || 'mipsbe').toLowerCase()}-${version}.npk`,
+      }));
+    res.json({ success: true, installed, versions });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 router.get('/:id/firmware', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     res.json({ success: true, ...(await readFirmware(req.params.id)) });
