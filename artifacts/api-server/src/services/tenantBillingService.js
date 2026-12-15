@@ -89,12 +89,19 @@ async function getStatus(tenantId) {
         "SELECT COUNT(*)::int AS count FROM customers WHERE tenant_id = $1",
         [tenantId],
       );
+      // Count all money actually collected in the system for this tenant:
+      // customer invoice payments plus paid platform subscription fees.
       const revenue = await db.query(
-        `SELECT COALESCE(SUM(p.amount), 0)::numeric AS total
-         FROM payments p
-         JOIN customers c ON c.id = p.customer_id
-         WHERE c.tenant_id = $1
-           AND p.received_at >= date_trunc('month', NOW())`,
+        `SELECT (
+           (SELECT COALESCE(SUM(p.amount), 0)
+            FROM payments p JOIN customers c ON c.id = p.customer_id
+            WHERE c.tenant_id = $1 AND p.received_at >= date_trunc('month', NOW()))
+           +
+           (SELECT COALESCE(SUM(amount), 0)
+            FROM tenant_platform_payments
+            WHERE tenant_id = $1 AND status = 'paid'
+              AND paid_at >= date_trunc('month', NOW()))
+         )::numeric AS total`,
         [tenantId],
       );
       const payments = await db.query(
