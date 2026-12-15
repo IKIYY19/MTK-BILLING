@@ -26,6 +26,9 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
+# cache-bust: force frontend rebuild when source changes (2026-12-15 firmware UI)
+ARG FRONTEND_BUILD_REV=1
+
 RUN PORT=4173 BASE_PATH=/ pnpm --filter @workspace/mikrotik-billing run build
 RUN mkdir -p public && cp -R artifacts/mikrotik-billing/dist/public/. public/
 
