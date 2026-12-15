@@ -594,15 +594,22 @@ async function getPaymentById(id) {
 
 async function createPayment(data, client = null) {
   const backend = getBackend();
+  // Public gateway callbacks have no tenant context. Stamp the tenant from
+  // the customer so the payment is visible in that tenant's history/RLS.
+  const payload = { ...data };
+  if (!payload.tenant_id && payload.customer_id) {
+    const owner = await getCustomerById(payload.customer_id);
+    if (owner?.tenant_id) {payload.tenant_id = owner.tenant_id;}
+  }
   let payment;
   if (usesRepositoryBackend()) {
-    const created = await backend.payments.create(data, null, client);
+    const created = await backend.payments.create(payload, null, client);
     // Inside a transaction the caller holds an uncommitted client, so a
     // separate getPaymentById() could not see the new row. Use the returned
     // row directly and let the caller enrich it after commit.
     payment = client ? created : await getPaymentById(created.id);
   } else {
-    payment = normalizePayment(await backend.createPayment(data));
+    payment = normalizePayment(await backend.createPayment(payload));
   }
 
   if (payment && !data?.skip_webhook) {
