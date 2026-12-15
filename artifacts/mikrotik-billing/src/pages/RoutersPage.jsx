@@ -670,18 +670,18 @@ export default function RoutersPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="bg-zinc-800/50 rounded-lg p-3">
                     <p className="text-xs text-zinc-500">Installed RouterOS</p>
-                    <p className="text-lg font-bold text-white">{firmware.resource?.version || firmware.update?.installed-version || "—"}</p>
-                    <p className="text-xs text-zinc-500">{firmware.resource?.board-name || ""} · {firmware.resource?.model || ""}</p>
+                    <p className="text-lg font-bold text-white">{firmware.resource?.version || firmware.update?.["installed-version"] || "—"}</p>
+                    <p className="text-xs text-zinc-500">{firmware.resource?.["board-name"] || ""} · {firmware.resource?.model || ""}</p>
                   </div>
                   <div className="bg-zinc-800/50 rounded-lg p-3">
                     <p className="text-xs text-zinc-500">Latest available</p>
-                    <p className="text-lg font-bold text-emerald-400">{firmware.update?.latest-version || "—"}</p>
+                    <p className="text-lg font-bold text-emerald-400">{firmware.update?.["latest-version"] || "—"}</p>
                     <p className="text-xs text-zinc-500">{firmware.update?.status || "Run check to refresh"}</p>
                   </div>
                   <div className="bg-zinc-800/50 rounded-lg p-3">
                     <p className="text-xs text-zinc-500">RouterBOOT</p>
-                    <p className="text-lg font-bold text-white">{firmware.routerboard?.current-firmware || "—"}</p>
-                    <p className="text-xs text-zinc-500">{firmware.routerboard?.upgrade-firmware || ""}</p>
+                    <p className="text-lg font-bold text-white">{firmware.routerboard?.["current-firmware"] || "—"}</p>
+                    <p className="text-xs text-zinc-500">{firmware.routerboard?.["upgrade-firmware"] || ""}</p>
                   </div>
                 </div>
               )}
