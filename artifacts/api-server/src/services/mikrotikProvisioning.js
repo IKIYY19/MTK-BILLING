@@ -344,6 +344,20 @@ async function upsertSubscriptionSecret(subscription) {
 }
 
 async function suspendSubscriptionSecret(subscription) {
+  // Keep the PPPoE secret enabled so the customer's router stays connected.
+  // Only internet access is denied via the payment-wall profile, which lets
+  // them reach the billing portal and pay with their account number.
+  if (String(process.env.PPPOE_PAYMENT_WALL_ENABLED || "").toLowerCase() === "true") {
+    try {
+      return await assignPaymentWallSecret(subscription);
+    } catch (error) {
+      if (subscription.mikrotik_connection_id) {
+        await provisioningQueue.queueTask(subscription.mikrotik_connection_id, "suspend_secret", subscription, "pending", error.message);
+        return { success: true, status: "queued", action: "queued_payment_wall", message: "Router offline. Task queued for retry." };
+      }
+      throw error;
+    }
+  }
   try {
     return await executeSuspendSecretDirectly(subscription);
   } catch (error) {
@@ -405,16 +419,27 @@ async function ensurePaymentWall(connectionId) {
     });
   }
 
-  const profiles = await print(connectionId, "/ppp/profile", ".id,name");
-  if (!profiles.some((profile) => profile.name === PAYMENT_WALL_PROFILE)) {
+  const profiles = await print(connectionId, "/ppp/profile", ".id,name,address-list");
+  const wallProfile = profiles.find((profile) => profile.name === PAYMENT_WALL_PROFILE);
+  const profileArgs = {
+    "local-address": `${subnet}.1`,
+    "remote-address": PAYMENT_WALL_POOL,
+    "dns-server": `${subnet}.1`,
+    "rate-limit": process.env.PAYMENT_WALL_RATE_LIMIT || "64k/64k",
+    "only-one": "yes",
+    // This tag is what makes the firewall rules below apply to walled users.
+    "address-list": PAYMENT_WALL_LIST,
+    comment: "billing payment wall for suspended accounts",
+  };
+  if (!wallProfile) {
     await execute(connectionId, "/ppp/profile/add", {
       name: PAYMENT_WALL_PROFILE,
-      "local-address": `${subnet}.1`,
-      "remote-address": PAYMENT_WALL_POOL,
-      "dns-server": `${subnet}.1`,
-      "rate-limit": process.env.PAYMENT_WALL_RATE_LIMIT || "64k/64k",
-      "only-one": "yes",
-      comment: "billing payment wall for suspended accounts",
+      ...profileArgs,
+    });
+  } else if (wallProfile["address-list"] !== PAYMENT_WALL_LIST) {
+    await execute(connectionId, "/ppp/profile/set", {
+      numbers: wallProfile[".id"] || wallProfile.name,
+      ...profileArgs,
     });
   }
 
@@ -440,7 +465,13 @@ async function ensurePaymentWall(connectionId) {
   ];
   for (const rule of filterRules) {
     if (!filters.some((entry) => entry.comment === rule.comment)) {
-      await execute(connectionId, "/ip/firewall/filter/add", { ...rule.args, comment: rule.comment });
+      // Place at the top so these are evaluated before the generic WAN-drop
+      // rules; otherwise the portal allow rule would never be reached.
+      await execute(connectionId, "/ip/firewall/filter/add", {
+        ...rule.args,
+        comment: rule.comment,
+        "place-before": "0",
+      });
     }
   }
 
