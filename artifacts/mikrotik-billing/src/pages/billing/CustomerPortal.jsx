@@ -226,7 +226,12 @@ export function CustomerPortal() {
                   <td className="p-3 text-blue-400 font-mono text-xs">{pay.receipt_number}</td>
                   <td className="p-3 text-green-400 font-semibold">KES {parseFloat(pay.amount || 0).toFixed(2)}</td>
                   <td className="p-3 text-slate-300 capitalize">{pay.method.replace('_', ' ')}</td>
-                  <td className="p-3 text-slate-400 text-xs">{new Date(pay.received_at).toLocaleDateString()}</td>
+                  <td className="p-3 text-slate-400 text-xs">
+                    {pay.received_at ? new Date(pay.received_at).toLocaleString(undefined, {
+                      year: "numeric", month: "short", day: "2-digit",
+                      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
+                    }) : "—"}
+                  </td>
                 </tr>
               ))}
             </tbody>

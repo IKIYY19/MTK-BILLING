@@ -675,7 +675,10 @@ export function BillingCustomerDetail() {
                     {pay.reference || "—"}
                   </td>
                   <td className="p-3 text-slate-400 text-xs">
-                    {new Date(pay.received_at).toLocaleDateString()}
+                    {pay.received_at ? new Date(pay.received_at).toLocaleString(undefined, {
+                      year: "numeric", month: "short", day: "2-digit",
+                      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
+                    }) : "—"}
                   </td>
                 </tr>
               ))}

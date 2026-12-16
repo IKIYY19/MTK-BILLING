@@ -1981,7 +1981,10 @@ export function CustomerPortal() {
                           </div>
                           <div className="text-xs text-zinc-500">
                             {payment.method} •{" "}
-                            {new Date(payment.received_at).toLocaleDateString()}
+                            {payment.received_at ? new Date(payment.received_at).toLocaleString(undefined, {
+                              year: "numeric", month: "short", day: "2-digit",
+                              hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
+                            }) : "—"}
                           </div>
                         </div>
                       ))}

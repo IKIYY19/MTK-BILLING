@@ -194,7 +194,10 @@ export function BillingDashboard() {
                   <tr key={pay.id}>
                     <td className="billing-primary-cell">{pay.customer?.name || 'Unknown'}</td>
                     <td><span className="billing-primary-cell capitalize">{pay.method?.replaceAll('_', ' ') || '—'}</span><small className="billing-secondary-cell">{pay.receipt_number || '—'}</small></td>
-                    <td>{pay.received_at ? new Date(pay.received_at).toLocaleDateString() : '—'}</td>
+                    <td>{pay.received_at ? new Date(pay.received_at).toLocaleString(undefined, {
+                      year: "numeric", month: "short", day: "2-digit",
+                      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true,
+                    }) : '—'}</td>
                     <td className="numeric-cell billing-amount-cell">KES {(Number(pay.amount) || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   </tr>
                 ))}</tbody>

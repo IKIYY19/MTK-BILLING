@@ -297,7 +297,9 @@ function ActivityFeed({ customers = [], payments = [], navigate, currencySymbol 
       tone: "green",
       title: p.customer_name || "Payment received",
       detail: `${currencySymbol} ${(Number(p.amount) || 0).toLocaleString()} · ${p.method || "payment"}`,
-      time: p.received_at ? new Date(p.received_at).toLocaleDateString() : "",
+      time: p.received_at ? new Date(p.received_at).toLocaleString(undefined, {
+        month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: true,
+      }) : "",
       onClick: () => navigate("/billing-payments"),
     })),
   ];
@@ -648,7 +650,9 @@ export function Dashboard() {
                       type="payment"
                       name={payment.customer_name || "Unknown"}
                       amount={payment.amount}
-                      time={payment.received_at ? new Date(payment.received_at).toLocaleDateString() : ""}
+                      time={payment.received_at ? new Date(payment.received_at).toLocaleString(undefined, {
+                        month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: true,
+                      }) : ""}
                       currency={currencySymbol}
                     />
                   ))
