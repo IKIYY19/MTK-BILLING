@@ -11,7 +11,7 @@ const walletStore = require("../db/walletStore");
 const backupStore = require("../db/backupStore");
 const billingData = require("../services/billingData");
 const { triggerMessage } = require("./sms");
-const { ROLES } = require("../middleware/auth");
+const { ROLES, requireRole } = require("../middleware/auth");
 
 const memoryTowers = [];
 const memoryTopologies = [];
