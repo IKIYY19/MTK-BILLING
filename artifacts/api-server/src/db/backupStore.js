@@ -85,31 +85,55 @@ async function runBackup(scheduleId) {
   let configContent = null;
   let exportError = null;
 
-  // Attempt real MikroTik /export via RouterOS API
+  // RouterOS API /export returns no content through node-routeros. Export to
+  // a file on the router, then pull it over SSH (SFTP/SCP), which is enabled.
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { execFile } = require('child_process');
+  const { promisify } = require('util');
+  const execFileAsync = promisify(execFile);
+  let remoteFile = null;
+  let localFile = null;
+
   try {
     const routerConnectionManager = require('../services/routerConnectionManager');
+    const password = schedule.password_plain || decrypt(schedule.password_encrypted);
     const device = {
       ip_address: schedule.ip_address,
       api_port: schedule.api_port || 8728,
       username: schedule.username,
-      // password is stored encrypted — decrypt before use
-      password: schedule.password_plain || decrypt(schedule.password_encrypted),
+      password,
       connection_type: 'api',
     };
 
-    const exportResult = await routerConnectionManager.executeCommand(
-      device, '/export', {}
-    );
+    remoteFile = `billing-backup-${Date.now()}.rsc`;
+    await routerConnectionManager.executeCommand(device, '/export', { file: remoteFile });
 
-    if (exportResult && (exportResult.output || exportResult.data || typeof exportResult === 'string')) {
-      configContent = typeof exportResult === 'string'
-        ? exportResult
-        : (exportResult.output || JSON.stringify(exportResult.data || exportResult));
-    } else {
-      throw new Error('Empty export response from router');
+    localFile = path.join(os.tmpdir(), remoteFile);
+    const scpTarget = `${schedule.username}@${schedule.ip_address}:${remoteFile}`;
+    await execFileAsync('sshpass', [
+      '-p', password,
+      'scp', '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
+      scpTarget, localFile,
+    ], { timeout: 60000 });
+
+    configContent = fs.readFileSync(localFile, 'utf8');
+    if (!configContent || !configContent.trim()) {
+      throw new Error('Exported backup file was empty');
     }
   } catch (err) {
     exportError = err.message;
+  } finally {
+    if (localFile) {try {fs.unlinkSync(localFile);} catch {}}
+    if (remoteFile) {
+      try {
+        const routerConnectionManager = require('../services/routerConnectionManager');
+        await routerConnectionManager.executeCommand(schedule.ip_address, '/file/remove', {
+          numbers: remoteFile,
+        });
+      } catch {}
+    }
   }
 
   const success = !!configContent && !exportError;
