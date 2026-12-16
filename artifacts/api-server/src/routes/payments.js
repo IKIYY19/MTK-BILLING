@@ -975,6 +975,22 @@ router.post('/mpesa/c2b/confirm', adminOnly, async (req, res) => {
   }
 });
 
+// Public C2B callback URLs as registered in the Daraja portal. The shared
+// secret must be included or requireSecret rejects Safaricom's callbacks.
+router.get('/mpesa/c2b/urls', adminOnly, (req, res) => {
+  const base = String(process.env.APP_URL || process.env.PUBLIC_APP_URL || '')
+    .replace(/\/$/, '');
+  const secret = process.env.MPESA_C2B_SECRET || '';
+  const secretQuery = secret ? `?key=${encodeURIComponent(secret)}` : '';
+  res.json({
+    baseUrl: base,
+    validationUrl: `${base}/payments/c2b/validation${secretQuery}`,
+    confirmationUrl: `${base}/payments/c2b/confirmation${secretQuery}`,
+    stkCallbackUrl: process.env.MPESA_CALLBACK_URL || `${base}/payments/stk/callback`,
+    secretConfigured: Boolean(secret),
+  });
+});
+
 // 3. Register C2B URLs with Safaricom (call once when going live)
 router.post('/mpesa/c2b/register', adminOnly, async (req, res) => {
   try {

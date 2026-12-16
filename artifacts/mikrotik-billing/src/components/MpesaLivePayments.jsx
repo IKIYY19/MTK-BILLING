@@ -35,10 +35,19 @@ export default function MpesaLivePayments({ serverUrl: propServerUrl }) {
   const [registering, setRegistering] = useState(false);
   const [registerResult, setRegisterResult] = useState(null);
   const [copied, setCopied] = useState('');
+  const [c2bUrls, setC2bUrls] = useState(null);
 
-  const validationUrl   = `${serverUrl}/api/payments/mpesa/c2b/validate`;
-  const confirmationUrl = `${serverUrl}/api/payments/mpesa/c2b/confirm`;
-  const stkCallbackUrl  = `${serverUrl}/api/payments/mpesa/callback`;
+  useEffect(() => {
+    axios.get(`${API}/payments/mpesa/c2b/urls`)
+      .then(({ data }) => setC2bUrls(data))
+      .catch(() => setC2bUrls(null));
+  }, []);
+
+  // Always use the server-provided URLs — the shared secret must be included
+  // or Safaricom's callbacks are rejected with 403.
+  const validationUrl   = c2bUrls?.validationUrl || `${serverUrl}/payments/c2b/validation`;
+  const confirmationUrl = c2bUrls?.confirmationUrl || `${serverUrl}/payments/c2b/confirmation`;
+  const stkCallbackUrl  = c2bUrls?.stkCallbackUrl || `${serverUrl}/payments/stk/callback`;
 
   const fetchPayments = useCallback(async () => {
     try {
@@ -211,9 +220,12 @@ export default function MpesaLivePayments({ serverUrl: propServerUrl }) {
           <div className="px-4 pb-4 space-y-4"
                style={{ borderTop: '1px solid rgba(255,255,255,0.05)' }}>
             <p className="text-xs pt-4" style={{ color: '#64748b' }}>
-              Register these URLs in your Safaricom Daraja portal (Apps → your app → C2B API) so Safaricom can notify
-              your billing server in real-time when a customer pays via Paybill.
+              Register these exact URLs in your Safaricom Daraja portal (Self Service → URL Management) so Safaricom can notify
+              your billing server in real-time when a customer pays via Paybill. The <code>?key=</code> part is required.
             </p>
+            <div className="rounded-lg p-3 text-xs" style={{ background: 'rgba(250,204,21,0.06)', border: '1px solid rgba(250,204,21,0.15)', color: '#fde68a' }}>
+              C2B v2 apps must register URLs manually in the Daraja portal — the button below uses the older v1 API and returns 401 for v2 apps.
+            </div>
 
             {/* Server URL input */}
             <div>
@@ -286,8 +298,8 @@ export default function MpesaLivePayments({ serverUrl: propServerUrl }) {
                 </div>
               )}
 
-              <p className="text-xs text-center" style={{ color: '#334155' }}>
-                This calls the Daraja C2B Register URL API. Only works with production Safaricom credentials.
+              <p className="text-xs text-center" style={{ color: '#64748b' }}>
+                Legacy v1 registration only. For C2B v2 apps, use Daraja → Self Service → URL Management with the URLs above.
               </p>
             </div>
 

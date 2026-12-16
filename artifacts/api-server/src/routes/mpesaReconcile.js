@@ -153,9 +153,9 @@ router.get("/recent", async (req, res) => {
       const result = await pgDb.query(
         `SELECT p.*, c.name as customer_name, i.invoice_number
          FROM payments p
-         JOIN customers c ON c.id = p.customer_id
-         JOIN invoices i ON i.id = p.invoice_id
-         WHERE p.method = 'mpesa'
+         LEFT JOIN customers c ON c.id = p.customer_id
+         LEFT JOIN invoices i ON i.id = p.invoice_id
+         WHERE p.method LIKE 'mpesa%'
          ORDER BY p.received_at DESC
          LIMIT 50`,
       );
@@ -164,7 +164,7 @@ router.get("/recent", async (req, res) => {
     if (billingData) {
       const allPayments = await billingData.listPayments();
       const payments = allPayments
-        .filter((p) => p.method === "mpesa")
+        .filter((p) => String(p.method || "").startsWith("mpesa"))
         .slice(-50)
         .reverse();
       return res.json(payments);
