@@ -490,6 +490,45 @@ router.post("/backup/schedules/:id/run", async (req, res) => {
   res.json(result);
 });
 
+// Full PostgreSQL logical backup. Stored alongside router config backups so
+// one restore page covers both parts of the system.
+router.post("/backup/database", requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const { execFile } = require("child_process");
+    const { promisify } = require("util");
+    const execFileAsync = promisify(execFile);
+    const { v4: uuidv4 } = require("uuid");
+
+    const args = [
+      "-h", process.env.DB_HOST || "postgres",
+      "-p", String(process.env.DB_PORT || 5432),
+      "-U", process.env.DB_USER || "postgres",
+      "-d", process.env.DB_NAME || "mikrotik_config_builder",
+      "--no-owner", "--no-privileges",
+    ];
+    const { stdout } = await execFileAsync("pg_dump", args, {
+      env: { ...process.env, PGPASSWORD: process.env.DB_PASSWORD || "" },
+      maxBuffer: 64 * 1024 * 1024,
+      timeout: 180000,
+    });
+    if (!stdout || !stdout.includes("CREATE TABLE")) {
+      throw new Error("pg_dump produced an empty or invalid dump");
+    }
+    const id = uuidv4();
+    const db = global.dbAvailable ? global.db : null;
+    if (!db) throw new Error("PostgreSQL storage unavailable");
+    const result = await db.query(
+      `INSERT INTO backups (id, schedule_id, device_name, ip_address, config_content, file_size, status, error, created_at)
+       VALUES ($1, NULL, $2, $3, $4, $5, 'success', NULL, NOW()) RETURNING *`,
+      [id, "PostgreSQL database backup", process.env.DB_HOST || "postgres",
+       stdout, Buffer.byteLength(stdout, "utf8")],
+    );
+    res.json({ success: true, backup: result.rows[0] });
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
 router.post("/backup/run-all", async (req, res) => {
   const results = await backupStore.runAllBackups();
   require('../services/opsAlertService').recordBackup(
