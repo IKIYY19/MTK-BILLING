@@ -508,8 +508,8 @@ router.post("/backup/database", requireRole(ROLES.ADMIN), async (req, res) => {
     ];
     const { stdout } = await execFileAsync("pg_dump", args, {
       env: { ...process.env, PGPASSWORD: process.env.DB_PASSWORD || "" },
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: 180000,
+      maxBuffer: 512 * 1024 * 1024,
+      timeout: 300000,
     });
     if (!stdout || !stdout.includes("CREATE TABLE")) {
       throw new Error("pg_dump produced an empty or invalid dump");
