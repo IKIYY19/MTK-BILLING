@@ -5,7 +5,7 @@
  */
 
 const { v4: uuidv4 } = require("uuid");
-const crypto = require("crypto");
+const { encrypt, decrypt } = require("../utils/encryption");
 
 const backupStore = {
   schedules: [],
@@ -36,7 +36,7 @@ async function createSchedule(data) {
         data.ip_address,
         data.api_port || 8728,
         data.username,
-        crypto.randomBytes(16).toString("hex"),
+        encrypt(data.password || ""),
         data.schedule || "daily",
         data.time || "02:00",
         data.enabled !== false,
@@ -52,7 +52,7 @@ async function createSchedule(data) {
     ip_address: data.ip_address,
     api_port: data.api_port || 8728,
     username: data.username,
-    password_encrypted: crypto.randomBytes(16).toString("hex"), // Encrypt in production
+    password_encrypted: encrypt(data.password || ""),
     schedule: data.schedule || "daily",
     time: data.time || "02:00",
     enabled: data.enabled !== false,
@@ -93,7 +93,7 @@ async function runBackup(scheduleId) {
       api_port: schedule.api_port || 8728,
       username: schedule.username,
       // password is stored encrypted — decrypt before use
-      password: schedule.password_plain || schedule.password_encrypted,
+      password: schedule.password_plain || decrypt(schedule.password_encrypted),
       connection_type: 'api',
     };
 

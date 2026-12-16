@@ -987,6 +987,14 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start DNS ad-block scheduler", { error: e.message });
       }
+      // Start configuration backup scheduler
+      try {
+        require("./cron/backup").startCron();
+        logger.info("Configuration backup scheduler started");
+      } catch (e) {
+        logger.warn("Could not start configuration backup scheduler", { error: e.message });
+      }
+
       // Start usage alerts cron
       try {
         const { startCron: startUsageAlerts } = require("./cron/usageAlerts");
