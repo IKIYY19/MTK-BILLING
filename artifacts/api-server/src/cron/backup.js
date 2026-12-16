@@ -48,9 +48,26 @@ function startCron() {
     }
   };
 
+  const runDatabase = async () => {
+    if (busy || !global.dbAvailable) {return;}
+    busy = true;
+    try {
+      const backup = await require("../services/dbBackup").runDatabaseBackup();
+      logger.info("[Backup] Database backup finished", {
+        size: backup.file_size,
+      });
+    } catch (error) {
+      logger.error("[Backup] Database backup failed", { error: error.message });
+    } finally {
+      busy = false;
+    }
+  };
+
   setTimeout(runDue, 60_000).unref?.();
+  setTimeout(runDatabase, 3 * 60_000).unref?.();
   setInterval(runDue, 24 * 60 * 60_000).unref?.();
-  logger.info("[Backup] Scheduler enabled (daily)");
+  setInterval(runDatabase, 24 * 60 * 60_000).unref?.();
+  logger.info("[Backup] Scheduler enabled (daily config + database backups)");
   return true;
 }
 
