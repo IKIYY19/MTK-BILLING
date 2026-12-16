@@ -885,7 +885,13 @@ router.post('/:id/firmware/downgrade', requireRole(ROLES.ADMIN), async (req, res
       return res.status(400).json({ error: 'Enter a valid version, e.g. 7.24.2' });
     }
     const firmware = await readFirmware(req.params.id);
-    const arch = String(firmware.resource?.architecture-name || 'mipsbe').toLowerCase();
+    const arch = String(firmware.resource?.['architecture-name'] || 'mipsbe').toLowerCase();
+    const freeSpace = Number(firmware.resource?.['free-hdd-space'] || 0);
+    if (freeSpace && freeSpace < 12500000) {
+      return res.status(400).json({
+        error: `Not enough free space on the router (${Math.round(freeSpace / 1048576)} MB). A RouterOS package needs about 11 MB. Free space by removing old files/packages first.`,
+      });
+    }
     const packageName = `routeros-${arch}-${version}.npk`;
     const url = `https://download.mikrotik.com/routeros/${version}/${packageName}`;
     const script = [
