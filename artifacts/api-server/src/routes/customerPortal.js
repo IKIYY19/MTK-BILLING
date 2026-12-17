@@ -301,9 +301,11 @@ router.post("/:customerId/pay", async (req, res) => {
 
     const customer = result.rows[0];
 
+    // Safaricom expects 2547XXXXXXX (no + prefix, no spaces).
+    const mpesaPhone = String(phone || "").replace(/[\s+]/g, "");
     const mpesa = await require("./payments").getMpesaService();
     const mpesaResult = await mpesa.stkPush(
-      phone,
+      mpesaPhone,
       parsedAmount,
       `CUST-${Date.now()}`,
       `Payment from ${customer.name}`,
