@@ -843,42 +843,26 @@ export function CustomerPortal() {
               />
               <StatCard
                 title="Data Used"
-                value={`${data.usage?.total_gb || 0} GB`}
+                value={`${((realtime?.traffic?.rx_gb || 0) + (realtime?.traffic?.tx_gb || 0)).toFixed(2)} GB`}
                 icon={Download}
                 color="purple"
-                sub={`of ${data.usage?.quota_gb || 0} GB`}
+                sub={realtime?.plan_quota_gb
+                  ? `of ${realtime.plan_quota_gb} GB`
+                  : "live from router"}
               />
               <StatCard
                 title="Active Sessions"
-                value={data.usage?.active_sessions || 0}
+                value={realtime ? (realtime.active_sessions || 0) : (data.usage?.active_sessions || 0)}
                 icon={Zap}
                 color="orange"
-                sub={`${data.usage?.session_count || 0} total`}
+                sub={realtime?.session?.uptime ? `Up ${realtime.session.uptime}` : `${data.usage?.session_count || 0} total`}
               />
               <StatCard
                 title="Days Remaining"
-                value={(() => {
-                  const sub = subscriptions[0] || data.subscription;
-                  if (sub?.next_billing_date) {
-                    const now = new Date();
-                    const next = new Date(sub.next_billing_date);
-                    const diff = Math.ceil(
-                      (next - now) / (1000 * 60 * 60 * 24),
-                    );
-                    return diff > 0 ? diff : 0;
-                  }
-                  if (sub?.billing_cycle_days_remaining)
-                    {return sub.billing_cycle_days_remaining;}
-                  return "—";
-                })()}
+                value={realtime?.days_remaining ?? "—"}
                 icon={Calendar}
                 color="blue"
-                sub={(() => {
-                  const sub = subscriptions[0] || data.subscription;
-                  if (sub?.next_billing_date)
-                    {return `Next: ${new Date(sub.next_billing_date).toLocaleDateString()}`;}
-                  return "billing cycle";
-                })()}
+                sub={realtime?.plan_name ? `${realtime.plan_name} plan` : "billing cycle"}
               />
             </div>
 
@@ -991,6 +975,28 @@ export function CustomerPortal() {
         {/* Bandwidth Tab */}
         {activeTab === "usage" && (
           <div className="space-y-6">
+            {/* Live traffic from the customer's router */}
+            {realtime && (
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
+                  <p className="text-xs text-zinc-500">Downloaded</p>
+                  <p className="text-xl font-bold text-white">{(realtime.traffic?.rx_gb || 0).toFixed(3)} GB</p>
+                </div>
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
+                  <p className="text-xs text-zinc-500">Uploaded</p>
+                  <p className="text-xl font-bold text-white">{(realtime.traffic?.tx_gb || 0).toFixed(3)} GB</p>
+                </div>
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
+                  <p className="text-xs text-zinc-500">Packets in/out</p>
+                  <p className="text-xl font-bold text-white">{realtime.traffic?.rx_packets || 0} / {realtime.traffic?.tx_packets || 0}</p>
+                </div>
+                <div className="bg-zinc-900/60 border border-zinc-800 rounded-xl p-4">
+                  <p className="text-xs text-zinc-500">Live session</p>
+                  <p className="text-xl font-bold text-white">{realtime.online ? "Connected" : "Offline"}</p>
+                </div>
+              </div>
+            )}
+
             {/* Usage View Toggle */}
             <div className="flex items-center justify-between">
               <h3 className="text-white font-semibold flex items-center gap-2">

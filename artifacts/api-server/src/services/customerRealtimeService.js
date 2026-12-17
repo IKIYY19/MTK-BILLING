@@ -35,6 +35,7 @@ async function getRealtime(customerId) {
     router_online: false,
     plan_name: null,
     plan_price: 0,
+    plan_quota_gb: 0,
     days_remaining: null,
     data_used_gb: 0,
     active_sessions: 0,
@@ -44,6 +45,7 @@ async function getRealtime(customerId) {
   const plan = sub.plan_id ? await billing.getPlanById(sub.plan_id) : null;
   base.plan_name = plan?.name || null;
   base.plan_price = Number(plan?.price || 0);
+  base.plan_quota_gb = Number(plan?.quota_gb || 0);
   if (sub.end_date) {
     const diff = new Date(sub.end_date).getTime() - Date.now();
     base.days_remaining = diff > 0 ? Math.ceil(diff / 86400000) : 0;
