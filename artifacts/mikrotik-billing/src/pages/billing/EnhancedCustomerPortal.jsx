@@ -1490,7 +1490,7 @@ export function CustomerPortal() {
                       const total = payments
                         .filter((p) => {
                           const d = new Date(
-                            p.payment_date || p.created_at || p.date,
+                            p.received_at || p.payment_date || p.created_at || p.date,
                           );
                           return (
                             d.getFullYear() === thisYear &&
