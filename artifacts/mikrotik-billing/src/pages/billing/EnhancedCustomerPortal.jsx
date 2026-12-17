@@ -431,9 +431,13 @@ export function CustomerPortal() {
     if (!payAmount) {return;}
     setPaying(true);
     try {
+      const phone = data?.customer?.phone || localStorage.getItem("customer");
       await axios.post(`${API}/portal/${customerId}/pay`, {
         amount: parseFloat(payAmount),
         method: "mpesa",
+        phone: typeof phone === "string" && phone.startsWith("{")
+          ? JSON.parse(phone).phone
+          : phone,
       });
       setShowPayModal(false);
       setPayAmount("");
