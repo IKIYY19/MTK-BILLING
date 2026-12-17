@@ -253,6 +253,18 @@ router.get("/:customerId/dashboard", async (req, res) => {
   }
 });
 
+// Payment credit status — balance, plan price and remaining to activate.
+router.get("/:customerId/credit", async (req, res) => {
+  try {
+    const status = await require("../services/customerPaymentService").getStatus(
+      req.params.customerId,
+    );
+    res.json({ success: true, ...status });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Customer M-Pesa payment
 router.post("/:customerId/pay", async (req, res) => {
   try {
@@ -277,29 +289,38 @@ router.post("/:customerId/pay", async (req, res) => {
 
     const customer = result.rows[0];
 
-    const mpesa = new MpesaService();
+    const mpesa = await require("./payments").getMpesaService();
     const mpesaResult = await mpesa.stkPush(
       phone,
       parsedAmount,
-      `INV-${Date.now()}`,
+      `CUST-${Date.now()}`,
       `Payment from ${customer.name}`,
     );
 
     if (mpesaResult.success) {
-      // Store pending payment
+      // Store pending payment so callbacks can match it to this customer.
       const pendingId = uuidv4();
       await db.query(
         `INSERT INTO payments (id, customer_id, invoice_id, phone, amount, method, status, reference, received_at)
-         VALUES ($1, $2, $3, $4, $5, 'mpesa', 'pending', $6, NOW())`,
+         VALUES ($1, $2, $3, $4, $5, 'mpesa_stk', 'pending', $6, NOW())`,
         [
           pendingId,
           customer.id,
-          invoice_id,
+          invoice_id || null,
           phone,
           parsedAmount,
           mpesaResult.checkoutRequestId,
         ],
       );
+      await require("../services/paymentSessions").savePending({
+        id: pendingId,
+        invoice_id: invoice_id || null,
+        customer_id: customer.id,
+        phone,
+        amount: parsedAmount,
+        method: "mpesa_stk",
+        checkoutRequestId: mpesaResult.checkoutRequestId,
+      });
 
       res.json({
         success: true,

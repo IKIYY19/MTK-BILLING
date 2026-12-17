@@ -158,8 +158,14 @@ router.post('/confirm', requireSecret, async (req, res) => {
     notificationService.triggerSMS('payment_received', { customer, invoice, payment })
       .catch(e => console.error('[C2B] SMS error:', e.message));
 
-    autoProvision.autoProvisionOnPayment(payment)
-      .catch(e => console.error('[C2B] Auto-provision error:', e.message));
+    // Customer payments accumulate as credit and only activate the plan once
+    // the full price is covered; partial/over payments carry forward.
+    require("../services/customerPaymentService")
+      .applyPayment(customer.id, amount, TransID)
+      .then((result) => {
+        console.log(`[C2B] Credit applied for ${customer.name}: activated=${result.activated} balance=${result.balance} remaining=${result.remaining}`);
+      })
+      .catch(e => console.error('[C2B] Customer payment error:', e.message));
 
     alertSystem.sendPaymentReceived(customer.id, amount, invoice?.invoice_number || ref, TransID)
       .catch(e => console.error('[C2B] Alert error:', e.message));

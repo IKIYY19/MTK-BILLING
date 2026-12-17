@@ -3,6 +3,25 @@
  */
 
 const billingMigrations = [
+  // Customer payment credits — partial payments accumulate here until they
+  // cover the plan price; overpayments carry forward to the next renewal.
+  `CREATE TABLE IF NOT EXISTS customer_credits (
+    customer_id UUID PRIMARY KEY REFERENCES customers(id) ON DELETE CASCADE,
+    balance DECIMAL(10,2) NOT NULL DEFAULT 0,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE TABLE IF NOT EXISTS customer_credit_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    type VARCHAR(20) NOT NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    balance_after DECIMAL(10,2) NOT NULL,
+    reference VARCHAR(255),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_customer_credit_tx_customer
+   ON customer_credit_transactions (customer_id, created_at DESC)`,
+
   // Service Plans
   `CREATE TABLE IF NOT EXISTS service_plans (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -855,7 +855,23 @@ async function handleMpesaCallback(req, res) {
           });
         }
 
-        autoProvision.autoProvisionOnPayment(enriched).catch(err => console.error('Auto-provision error:', err.message));
+        if (enriched.customer_id) {
+          // Customer-initiated payment: accumulate credit and only activate
+          // once the plan price is fully covered.
+          require('../services/customerPaymentService')
+            .applyPayment(enriched.customer_id, enriched.amount,
+              enriched.receipt_number || enriched.reference || verification.mpesaReceipt)
+            .then((result) => {
+              console.log("[CustomerPayment] STK applied", JSON.stringify({
+                customer: enriched.customer_id,
+                activated: result.activated,
+                balance: result.balance,
+              }));
+            })
+            .catch((err) => console.error('Customer payment error:', err.message));
+        } else {
+          autoProvision.autoProvisionOnPayment(enriched).catch(err => console.error('Auto-provision error:', err.message));
+        }
     }
 
     res.json({ ResultCode: 0, ResultDesc: 'Success' });
