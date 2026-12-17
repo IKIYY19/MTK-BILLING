@@ -9,6 +9,7 @@ class OpsAlertService {
     this.recent = new Map();
     this.failedLogins = new Map();
     this.portalFailedLogins = new Map();
+    this.healthState = new Map();
   }
 
   start() {
@@ -389,7 +390,63 @@ class OpsAlertService {
     }
   }
 
+  tcpReachable(host, port, timeoutMs = 4000) {
+    return new Promise((resolve) => {
+      const net = require("net");
+      const socket = net.createConnection({ host, port: Number(port) || 8728 });
+      let done = false;
+      const finish = (ok) => {
+        if (done) {return;}
+        done = true;
+        socket.destroy();
+        resolve(ok);
+      };
+      socket.setTimeout(timeoutMs);
+      socket.once("connect", () => finish(true));
+      socket.once("timeout", () => finish(false));
+      socket.once("error", () => finish(false));
+    });
+  }
+
+  async checkRouters() {
+    if (!global.dbAvailable || !global.db) {return;}
+    try {
+      const result = await global.db.query(
+        "SELECT id, name, ip_address, api_port FROM mikrotik_connections",
+      );
+      for (const router of result.rows || []) {
+        if (!router.ip_address) {continue;}
+        const ok = await this.tcpReachable(
+          router.ip_address, router.api_port || 8728,
+        );
+        const downKey = `router-down:${router.id}`;
+        const wasDown = this.healthState.get(downKey) === true;
+        if (!ok && !wasDown) {
+          this.healthState.set(downKey, true);
+          await this.send(
+            `Router offline: ${router.name || router.ip_address}`,
+            `${router.ip_address}:${router.api_port || 8728} is not responding. Clients on this router cannot reach the internet.`,
+            "critical", downKey, "router_alert",
+          );
+        } else if (ok && wasDown) {
+          this.healthState.set(downKey, false);
+          await this.send(
+            `Router recovered: ${router.name || router.ip_address}`,
+            `${router.ip_address} is reachable again.`,
+            "info", `router-up:${router.id}`, "router_alert",
+          );
+        }
+      }
+    } catch (error) {
+      logger.warn("Router health check failed", { error: error.message });
+    }
+  }
+
   async runHealthChecks() {
+    await this.checkRouters().catch((error) => {
+      logger.warn("Router availability check failed", { error: error.message });
+    });
+
     try {
       const stats = fs.statfsSync(process.cwd());
       const freePercent = (stats.bavail * 100) / stats.blocks;
@@ -427,14 +484,27 @@ class OpsAlertService {
         const axios = require("axios");
         const response = await axios.get(`${appUrl.replace(/\/$/, "")}/api/health`, { timeout: 8000 });
         if (response.status >= 400) {throw new Error(`HTTP ${response.status}`);}
+        if (this.healthState.get("api-down")) {
+          this.healthState.set("api-down", false);
+          await this.send(
+            "Billing API recovered",
+            `${appUrl}/api/health is responding again.`,
+            "info",
+            "api-recovered",
+            "ops_alert",
+          );
+        }
       } catch (error) {
-        await this.send(
-          "Billing API unreachable",
-          `Self-check to ${appUrl}/api/health failed: ${error.message}`,
-          "critical",
-          "api-health",
-          "ops_alert",
-        );
+        if (!this.healthState.get("api-down")) {
+          this.healthState.set("api-down", true);
+          await this.send(
+            "Billing API unreachable",
+            `Self-check to ${appUrl}/api/health failed: ${error.message}`,
+            "critical",
+            "api-health",
+            "ops_alert",
+          );
+        }
       }
     }
 
