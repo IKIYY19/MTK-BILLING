@@ -58,7 +58,7 @@ async function getRealtime(customerId) {
 
   try {
     const active = await routerManager.print(connectionId, "/ppp/active",
-      ".proplist=name,address,uptime,caller-id,session-id");
+      "name,address,uptime,caller-id,session-id");
     const session = active.find((s) => s.name === username) || null;
     if (session) {
       base.online = true;
@@ -89,7 +89,7 @@ async function getRealtime(customerId) {
 
   try {
     const interfaces = await routerManager.print(connectionId, "/interface",
-      ".proplist=name,type,running,rx-byte,tx-byte,rx-packet,tx-packet");
+      "name,type,running,rx-byte,tx-byte,rx-packet,tx-packet");
     const pppoe = interfaces.find((i) => i.name === `<pppoe-${username}>`) || null;
     if (pppoe) {
       base.traffic = {
