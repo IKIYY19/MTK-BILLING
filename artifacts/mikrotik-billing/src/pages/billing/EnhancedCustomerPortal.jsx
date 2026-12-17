@@ -163,6 +163,7 @@ export function CustomerPortal() {
   const [usageHistory, setUsageHistory] = useState([]);
   const [usageViewMode, setUsageViewMode] = useState("daily");
   const [subscriptions, setSubscriptions] = useState([]);
+  const [creditStatus, setCreditStatus] = useState(null);
   const [policySettings, setPolicySettings] = useState({ fup_warning_threshold: 80, fup_critical_threshold: 95 });
 
   useEffect(() => {
@@ -183,6 +184,9 @@ export function CustomerPortal() {
     fetchBillingPayments();
     fetchUsageHistory();
     fetchSubscriptions();
+    axios.get(`${API}/portal/${customerId}/credit`)
+      .then(({ data }) => setCreditStatus(data))
+      .catch(() => setCreditStatus(null));
     axios.get(`${API}/public/policy`).then((r) => setPolicySettings(r.data || policySettings)).catch(() => {});
   }, [customerId]);
 
@@ -714,6 +718,34 @@ export function CustomerPortal() {
                     Your speed has been reduced to 1M/1M
                   </span>
                 </div>
+              </div>
+            )}
+
+            {/* Payment credit progress */}
+            {creditStatus && !creditStatus.active && creditStatus.plan_price > 0 && (
+              <div className="mb-4 rounded-2xl border border-amber-500/25 bg-amber-500/10 p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-amber-300 font-semibold">
+                    {creditStatus.can_activate ? "Ready to activate" : "Payment progress"}
+                  </p>
+                  <p className="text-2xl font-bold text-white">
+                    KES {Number(creditStatus.balance || 0).toFixed(2)} paid
+                    <span className="text-base font-normal text-zinc-400">
+                      {" "}of KES {Number(creditStatus.plan_price || 0).toFixed(2)}
+                    </span>
+                  </p>
+                  <p className="text-sm text-zinc-400 mt-1">
+                    {creditStatus.can_activate
+                      ? "Your plan will activate automatically."
+                      : `KES ${Number(creditStatus.remaining || 0).toFixed(2)} remaining to activate`}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowPayModal(true)}
+                  className="bg-amber-500 hover:bg-amber-400 text-black px-6 py-3 rounded-xl font-bold transition-all"
+                >
+                  Pay now
+                </button>
               </div>
             )}
 
