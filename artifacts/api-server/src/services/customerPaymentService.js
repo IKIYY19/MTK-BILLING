@@ -41,12 +41,17 @@ async function getStatus(customerId) {
   const credit = await getCredit(customerId);
   const { subscription, plan, price } = await getPlanForCustomer(customerId);
   const balance = Number(credit.balance || 0);
-  const remaining = Math.max(0, price - balance);
+  const isActive = Boolean(
+    subscription && subscription.status === "active" &&
+    subscription.end_date && new Date(subscription.end_date).getTime() > Date.now(),
+  );
+  const remaining = isActive ? 0 : Math.max(0, price - balance);
   return {
     balance,
     plan_price: price,
     remaining,
-    can_activate: price > 0 && balance >= price,
+    active: isActive,
+    can_activate: isActive || (price > 0 && balance >= price),
     subscription: subscription
       ? { id: subscription.id, status: subscription.status, end_date: subscription.end_date }
       : null,
