@@ -164,6 +164,7 @@ export function CustomerPortal() {
   const [usageViewMode, setUsageViewMode] = useState("daily");
   const [subscriptions, setSubscriptions] = useState([]);
   const [creditStatus, setCreditStatus] = useState(null);
+  const [realtime, setRealtime] = useState(null);
   const [policySettings, setPolicySettings] = useState({ fup_warning_threshold: 80, fup_critical_threshold: 95 });
 
   useEffect(() => {
@@ -184,10 +185,16 @@ export function CustomerPortal() {
     fetchBillingPayments();
     fetchUsageHistory();
     fetchSubscriptions();
+    const loadRealtime = () => axios.get(`${API}/portal/${customerId}/realtime`)
+      .then(({ data }) => setRealtime(data))
+      .catch(() => setRealtime(null));
     axios.get(`${API}/portal/${customerId}/credit`)
       .then(({ data }) => setCreditStatus(data))
       .catch(() => setCreditStatus(null));
+    loadRealtime();
+    const realtimeTimer = setInterval(loadRealtime, 15000);
     axios.get(`${API}/public/policy`).then((r) => setPolicySettings(r.data || policySettings)).catch(() => {});
+    return () => clearInterval(realtimeTimer);
   }, [customerId]);
 
   // Handle browser back/forward cache (bfcache) - page may restore from cache
@@ -718,6 +725,46 @@ export function CustomerPortal() {
                     Your speed has been reduced to 1M/1M
                   </span>
                 </div>
+              </div>
+            )}
+
+            {/* Live connection status */}
+            {realtime && (
+              <div className="mb-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <span className={`w-3 h-3 rounded-full ${realtime.online ? "bg-emerald-400" : "bg-red-500"}`} />
+                    <div>
+                      <p className="text-white font-semibold">
+                        {realtime.online ? "Your connection is online" : "Your connection is offline"}
+                      </p>
+                      <p className="text-xs text-zinc-500">
+                        {realtime.session?.ip ? `IP ${realtime.session.ip} · ` : ""}
+                        {realtime.session?.uptime ? `Up ${realtime.session.uptime}` : "Not connected"}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <div><span className="text-zinc-500">Down:</span> <span className="text-white">{(realtime.traffic?.rx_gb || 0).toFixed(2)} GB</span></div>
+                    <div><span className="text-zinc-500">Up:</span> <span className="text-white">{(realtime.traffic?.tx_gb || 0).toFixed(2)} GB</span></div>
+                    <div><span className="text-zinc-500">Sessions:</span> <span className="text-white">{realtime.active_sessions || 0}</span></div>
+                    <div><span className="text-zinc-500">Days left:</span> <span className="text-white">{realtime.days_remaining ?? "—"}</span></div>
+                  </div>
+                </div>
+                {realtime.devices?.length > 0 && (
+                  <div className="mt-4 border-t border-zinc-800 pt-3">
+                    <p className="text-xs text-zinc-500 mb-2">Connected device</p>
+                    {realtime.devices.map((d, i) => (
+                      <div key={i} className="flex items-center justify-between text-sm">
+                        <span className="text-white">{d.name}</span>
+                        <span className="text-zinc-400 font-mono text-xs">{d.mac || "—"}</span>
+                      </div>
+                    ))}
+                    <p className="text-[11px] text-zinc-600 mt-2">
+                      Devices behind your router are managed by your router and are not visible here.
+                    </p>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1800,6 +1847,22 @@ export function CustomerPortal() {
                 <Wifi className="w-5 h-5" />
                 Connection Details
               </h3>
+              {realtime && (
+                <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-800/40 p-4">
+                  <span className={`w-2.5 h-2.5 rounded-full ${realtime.online ? "bg-emerald-400" : "bg-red-500"}`} />
+                  <span className="text-sm text-white font-medium">
+                    {realtime.online ? "Router online now" : "Router offline"}
+                  </span>
+                  <span className="text-xs text-zinc-500">
+                    Updated live · refreshes every 15s
+                  </span>
+                  {realtime.session?.mac && (
+                    <span className="ml-auto text-xs text-zinc-400 font-mono">
+                      CPE MAC {realtime.session.mac}
+                    </span>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="bg-zinc-800/50 rounded-xl p-4">
                   <div className="text-sm text-zinc-400 mb-1">
