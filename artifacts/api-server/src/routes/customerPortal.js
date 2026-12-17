@@ -253,6 +253,18 @@ router.get("/:customerId/dashboard", async (req, res) => {
   }
 });
 
+// Live router/CPE status and traffic for the customer portal.
+router.get("/:customerId/realtime", async (req, res) => {
+  try {
+    const data = await require("../services/customerRealtimeService").getRealtime(
+      req.params.customerId,
+    );
+    res.json({ success: true, ...data });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Payment credit status — balance, plan price and remaining to activate.
 router.get("/:customerId/credit", async (req, res) => {
   try {
