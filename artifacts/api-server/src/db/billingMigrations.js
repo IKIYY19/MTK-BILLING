@@ -3,6 +3,17 @@
  */
 
 const billingMigrations = [
+  // Traffic snapshots for live customer bandwidth trends.
+  `CREATE TABLE IF NOT EXISTS customer_traffic_snapshots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+    rx_bytes BIGINT NOT NULL DEFAULT 0,
+    tx_bytes BIGINT NOT NULL DEFAULT 0,
+    recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_customer_traffic_snapshots
+   ON customer_traffic_snapshots (customer_id, recorded_at DESC)`,
+
   // Customer payment credits — partial payments accumulate here until they
   // cover the plan price; overpayments carry forward to the next renewal.
   `CREATE TABLE IF NOT EXISTS customer_credits (

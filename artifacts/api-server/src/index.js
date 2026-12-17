@@ -987,6 +987,14 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start DNS ad-block scheduler", { error: e.message });
       }
+      // Start customer traffic snapshot scheduler
+      try {
+        require("./cron/customerTraffic").startCron();
+        logger.info("Customer traffic snapshot scheduler started");
+      } catch (e) {
+        logger.warn("Could not start customer traffic scheduler", { error: e.message });
+      }
+
       // Start configuration backup scheduler
       try {
         require("./cron/backup").startCron();

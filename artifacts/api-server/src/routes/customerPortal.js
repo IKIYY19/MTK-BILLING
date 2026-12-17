@@ -253,6 +253,35 @@ router.get("/:customerId/dashboard", async (req, res) => {
   }
 });
 
+// Live traffic trend from one-minute router snapshots.
+router.get("/:customerId/traffic-history", async (req, res) => {
+  try {
+    if (!global.dbAvailable || !global.db) {
+      return res.json({ success: true, points: [] });
+    }
+    const result = await global.db.query(
+      `SELECT rx_bytes, tx_bytes, recorded_at
+       FROM customer_traffic_snapshots
+       WHERE customer_id = $1 AND recorded_at >= NOW() - INTERVAL '24 hours'
+       ORDER BY recorded_at ASC`,
+      [req.params.customerId],
+    );
+    const points = result.rows.map((r) => {
+      const rx = Number(r.rx_bytes || 0);
+      const tx = Number(r.tx_bytes || 0);
+      return {
+        time: r.recorded_at,
+        rx_gb: rx / 1073741824,
+        tx_gb: tx / 1073741824,
+        total_gb: (rx + tx) / 1073741824,
+      };
+    });
+    res.json({ success: true, points });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Live router/CPE status and traffic for the customer portal.
 router.get("/:customerId/realtime", async (req, res) => {
   try {
