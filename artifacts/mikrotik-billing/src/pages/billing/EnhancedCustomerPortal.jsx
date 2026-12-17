@@ -256,9 +256,11 @@ export function CustomerPortal() {
   const fetchBillingInvoices = async () => {
     try {
       const { data } = await axios.get(
-        `${API}/billing/invoices?customer_id=${customerId}`,
+        `${API}/portal/${customerId}/dashboard`,
       );
-      setBillingInvoices(Array.isArray(data) ? data : data?.invoices || []);
+      setBillingInvoices(
+        Array.isArray(data?.recent_invoices) ? data.recent_invoices : [],
+      );
     } catch (e) {
       console.error("Failed to fetch billing invoices:", e);
     }
@@ -266,8 +268,10 @@ export function CustomerPortal() {
 
   const fetchBillingPayments = async () => {
     try {
+      // Customer-facing portal endpoint (uses the customer token), not the
+      // admin billing route which rejects it with 401.
       const { data } = await axios.get(
-        `${API}/billing/payments?customer_id=${customerId}`,
+        `${API}/portal/${customerId}/payments`,
       );
       setBillingPayments(Array.isArray(data) ? data : data?.payments || []);
     } catch (e) {
@@ -278,10 +282,17 @@ export function CustomerPortal() {
   const fetchUsageHistory = async () => {
     try {
       const { data } = await axios.get(
-        `${API}/billing/usage/history?customer_id=${customerId}`,
+        `${API}/portal/${customerId}/bandwidth`,
       );
+      const rows = Array.isArray(data) ? data : data?.data || data?.usage || [];
       setUsageHistory(
-        Array.isArray(data) ? data : data?.data || data?.usage || [],
+        rows.map((r) => ({
+          ...r,
+          period: r.period || "daily",
+          total_gb: r.total_gb ?? (r.total_bytes != null
+            ? Number(r.total_bytes) / 1073741824
+            : 0),
+        })),
       );
     } catch (e) {
       console.error("Failed to fetch usage history:", e);
@@ -291,9 +302,9 @@ export function CustomerPortal() {
   const fetchSubscriptions = async () => {
     try {
       const { data } = await axios.get(
-        `${API}/billing/subscriptions?customer_id=${customerId}`,
+        `${API}/portal/${customerId}/dashboard`,
       );
-      setSubscriptions(Array.isArray(data) ? data : data?.subscriptions || []);
+      setSubscriptions(data?.subscription ? [data.subscription] : []);
     } catch (e) {
       console.error("Failed to fetch subscriptions:", e);
     }
