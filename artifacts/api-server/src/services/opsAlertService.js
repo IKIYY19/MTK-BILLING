@@ -2,6 +2,11 @@ const fs = require("fs");
 const logger = require("../utils/logger");
 
 const DEFAULT_DEDUPE_MS = 15 * 60 * 1000;
+const ROUTER_CHECK_MS = 15 * 1000;
+// Require two consecutive results before changing state so a momentary
+// busy-router blip doesn't flap alerts.
+const ROUTER_FAIL_THRESHOLD = 2;
+const ROUTER_RECOVER_THRESHOLD = 2;
 
 class OpsAlertService {
   constructor() {
@@ -10,6 +15,8 @@ class OpsAlertService {
     this.failedLogins = new Map();
     this.portalFailedLogins = new Map();
     this.healthState = new Map();
+    this.routerFailCounts = new Map();
+    this.routerOkCounts = new Map();
   }
 
   start() {
@@ -20,13 +27,13 @@ class OpsAlertService {
       this.runUptimeChecks().catch((error) => {
         logger.warn("Ops uptime check failed", { error: error.message });
       });
-    }, 60 * 1000);
+    }, ROUTER_CHECK_MS);
     this.timer = setInterval(() => {
       this.runHealthChecks().catch((error) => {
         logger.warn("Ops health check failed", { error: error.message });
       });
     }, 5 * 60 * 1000);
-    logger.info("Operations alert service started (uptime: 60s, health: 5m)");
+    logger.info(`Operations alert service started (uptime: ${ROUTER_CHECK_MS / 1000}s, health: 5m)`);
     this.runUptimeChecks().catch(() => {});
     this.runHealthChecks().catch(() => {});
   }
@@ -429,19 +436,25 @@ class OpsAlertService {
       for (const router of result.rows || []) {
         if (!router.ip_address) {continue;}
         const ok = await this.tcpReachable(
-          router.ip_address, router.api_port || 8728,
+          router.ip_address, router.api_port || 8728, 3000,
         );
         const downKey = `router-down:${router.id}`;
         const wasDown = this.healthState.get(downKey) === true;
-        if (!ok && !wasDown) {
+        const failures = ok ? 0 : (this.routerFailCounts.get(router.id) || 0) + 1;
+        const successes = ok ? (this.routerOkCounts.get(router.id) || 0) + 1 : 0;
+        this.routerFailCounts.set(router.id, failures);
+        this.routerOkCounts.set(router.id, successes);
+
+        if (!wasDown && failures >= ROUTER_FAIL_THRESHOLD) {
           this.healthState.set(downKey, true);
           await this.send(
             `Router offline: ${router.name || router.ip_address}`,
             `${router.ip_address}:${router.api_port || 8728} is not responding. Clients on this router cannot reach the internet.`,
             "critical", downKey, "router_alert",
           );
-        } else if (ok && wasDown) {
+        } else if (wasDown && successes >= ROUTER_RECOVER_THRESHOLD) {
           this.healthState.set(downKey, false);
+          this.routerFailCounts.set(router.id, 0);
           await this.send(
             `Router recovered: ${router.name || router.ip_address}`,
             `${router.ip_address} is reachable again.`,
