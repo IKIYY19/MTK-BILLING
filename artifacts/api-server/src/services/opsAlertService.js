@@ -14,12 +14,20 @@ class OpsAlertService {
 
   start() {
     if (this.timer) {return;}
+    // Fast uptime checks (router/API reachability) run every minute so an
+    // outage is caught quickly; slow housekeeping checks run every 5 minutes.
+    this.uptimeTimer = setInterval(() => {
+      this.runUptimeChecks().catch((error) => {
+        logger.warn("Ops uptime check failed", { error: error.message });
+      });
+    }, 60 * 1000);
     this.timer = setInterval(() => {
       this.runHealthChecks().catch((error) => {
         logger.warn("Ops health check failed", { error: error.message });
       });
     }, 5 * 60 * 1000);
-    logger.info("Operations alert service started");
+    logger.info("Operations alert service started (uptime: 60s, health: 5m)");
+    this.runUptimeChecks().catch(() => {});
     this.runHealthChecks().catch(() => {});
   }
 
@@ -27,6 +35,10 @@ class OpsAlertService {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.uptimeTimer) {
+      clearInterval(this.uptimeTimer);
+      this.uptimeTimer = null;
     }
   }
 
@@ -442,41 +454,10 @@ class OpsAlertService {
     }
   }
 
-  async runHealthChecks() {
+  async runUptimeChecks() {
     await this.checkRouters().catch((error) => {
       logger.warn("Router availability check failed", { error: error.message });
     });
-
-    try {
-      const stats = fs.statfsSync(process.cwd());
-      const freePercent = (stats.bavail * 100) / stats.blocks;
-      if (freePercent < 15) {
-        await this.send(
-          "Low disk space",
-          `Only ${freePercent.toFixed(1)}% disk space remains on the billing server.`,
-          "critical",
-          "disk-space",
-          "ops_alert",
-        );
-      }
-    } catch (error) {
-      logger.warn("Disk check failed", { error: error.message });
-    }
-
-    try {
-      const db = global.dbAvailable ? global.db : require("../db/memory");
-      const result = await db.query("SELECT pg_database_size(current_database()) AS size");
-      const gb = Number(result.rows[0]?.size || 0) / 1073741824;
-      if (gb > 5) {
-        await this.send(
-          "Database growth",
-          `Billing database is now ${gb.toFixed(2)} GB.`,
-          "warning",
-          "db-size",
-          "ops_alert",
-        );
-      }
-    } catch {}
 
     const appUrl = process.env.APP_URL;
     if (appUrl && !/localhost|127\.0\.0\.1/.test(appUrl)) {
@@ -507,6 +488,39 @@ class OpsAlertService {
         }
       }
     }
+  }
+
+  async runHealthChecks() {
+    try {
+      const stats = fs.statfsSync(process.cwd());
+      const freePercent = (stats.bavail * 100) / stats.blocks;
+      if (freePercent < 15) {
+        await this.send(
+          "Low disk space",
+          `Only ${freePercent.toFixed(1)}% disk space remains on the billing server.`,
+          "critical",
+          "disk-space",
+          "ops_alert",
+        );
+      }
+    } catch (error) {
+      logger.warn("Disk check failed", { error: error.message });
+    }
+
+    try {
+      const db = global.dbAvailable ? global.db : require("../db/memory");
+      const result = await db.query("SELECT pg_database_size(current_database()) AS size");
+      const gb = Number(result.rows[0]?.size || 0) / 1073741824;
+      if (gb > 5) {
+        await this.send(
+          "Database growth",
+          `Billing database is now ${gb.toFixed(2)} GB.`,
+          "warning",
+          "db-size",
+          "ops_alert",
+        );
+      }
+    } catch {}
 
     await this.checkBillingEvents().catch((error) => {
       logger.warn("Billing event check failed", { error: error.message });
