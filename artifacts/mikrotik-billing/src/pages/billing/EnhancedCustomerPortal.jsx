@@ -165,6 +165,7 @@ export function CustomerPortal() {
   const [subscriptions, setSubscriptions] = useState([]);
   const [creditStatus, setCreditStatus] = useState(null);
   const [realtime, setRealtime] = useState(null);
+  const [trafficHistory, setTrafficHistory] = useState([]);
   const [policySettings, setPolicySettings] = useState({ fup_warning_threshold: 80, fup_critical_threshold: 95 });
 
   useEffect(() => {
@@ -191,11 +192,40 @@ export function CustomerPortal() {
     axios.get(`${API}/portal/${customerId}/credit`)
       .then(({ data }) => setCreditStatus(data))
       .catch(() => setCreditStatus(null));
+    const loadTrafficHistory = () => axios.get(`${API}/portal/${customerId}/traffic-history`)
+      .then(({ data }) => setTrafficHistory(data?.points || []))
+      .catch(() => setTrafficHistory([]));
     loadRealtime();
-    const realtimeTimer = setInterval(loadRealtime, 15000);
+    loadTrafficHistory();
+    const realtimeTimer = setInterval(() => {
+      loadRealtime();
+      loadTrafficHistory();
+    }, 15000);
     axios.get(`${API}/public/policy`).then((r) => setPolicySettings(r.data || policySettings)).catch(() => {});
     return () => clearInterval(realtimeTimer);
   }, [customerId]);
+
+  // Auto-logout after 2 minutes of inactivity for account security.
+  useEffect(() => {
+    const IDLE_MS = 2 * 60 * 1000;
+    let timer;
+    const logout = () => {
+      localStorage.removeItem("customerToken");
+      localStorage.removeItem("customer");
+      navigate("/portal/login", { replace: true });
+    };
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(logout, IDLE_MS);
+    };
+    const events = ["mousedown", "keydown", "touchstart", "mousemove", "scroll", "click"];
+    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    reset();
+    return () => {
+      clearTimeout(timer);
+      events.forEach((e) => window.removeEventListener(e, reset));
+    };
+  }, [navigate]);
 
   // Handle browser back/forward cache (bfcache) - page may restore from cache
   useEffect(() => {
@@ -573,9 +603,11 @@ export function CustomerPortal() {
     {return <div className="p-8 text-zinc-400">Loading portal...</div>;}
   if (!data) {return <div className="p-8 text-white">Customer not found</div>;}
 
-  const quotaPercent = data.usage?.quota_used_percent
-    ? parseInt(data.usage.quota_used_percent)
-    : 0;
+  const liveUsedGb = (realtime?.traffic?.rx_gb || 0) + (realtime?.traffic?.tx_gb || 0);
+  const liveQuotaGb = realtime?.plan_quota_gb || data.usage?.quota_gb || 0;
+  const quotaPercent = liveQuotaGb > 0
+    ? Math.min(100, Math.round((liveUsedGb / liveQuotaGb) * 100))
+    : (data.usage?.quota_used_percent ? parseInt(data.usage.quota_used_percent) : 0);
   const isThrottled = data.subscription?.throttled;
 
   const tabs = [
@@ -899,12 +931,12 @@ export function CustomerPortal() {
                   />
                 </div>
                 <div className="flex justify-between text-sm text-zinc-400 mt-2">
-                  <span>{data.usage.total_gb} GB used</span>
+                  <span>{liveUsedGb.toFixed(2)} GB used</span>
                   <span>
-                    {(data.usage.quota_gb - data.usage.total_gb).toFixed(1)} GB
+                    {Math.max(0, liveQuotaGb - liveUsedGb).toFixed(1)} GB
                     remaining
                   </span>
-                  <span>{data.usage.quota_gb} GB total</span>
+                  <span>{liveQuotaGb} GB total</span>
                 </div>
               </div>
             )}
@@ -997,6 +1029,57 @@ export function CustomerPortal() {
               </div>
             )}
 
+            {/* Live traffic trend (last 24h) */}
+            <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h4 className="text-white font-semibold flex items-center gap-2">
+                  <Activity className="w-5 h-5" />
+                  Live Traffic Trend
+                </h4>
+                <span className="text-xs text-zinc-500">
+                  Last 24 hours · updates every 15s
+                </span>
+              </div>
+              {trafficHistory.length > 1 ? (
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={trafficHistory} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="rxGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.5} />
+                          <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="txGrad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#a78bfa" stopOpacity={0.5} />
+                          <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+                      <XAxis
+                        dataKey="time"
+                        tickFormatter={(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        stroke="#71717a"
+                        tick={{ fontSize: 11 }}
+                        minTickGap={40}
+                      />
+                      <YAxis stroke="#71717a" tick={{ fontSize: 11 }} unit=" GB" />
+                      <Tooltip
+                        contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 12 }}
+                        labelFormatter={(t) => new Date(t).toLocaleString()}
+                        formatter={(v, n) => [`${Number(v).toFixed(3)} GB`, n === "rx_gb" ? "Download" : "Upload"]}
+                      />
+                      <Area type="monotone" dataKey="rx_gb" stroke="#22d3ee" fill="url(#rxGrad)" strokeWidth={2} name="rx_gb" />
+                      <Area type="monotone" dataKey="tx_gb" stroke="#a78bfa" fill="url(#txGrad)" strokeWidth={2} name="tx_gb" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-40 flex items-center justify-center text-zinc-500 text-sm">
+                  Collecting live traffic samples… data will appear within a minute.
+                </div>
+              )}
+            </div>
+
             {/* Usage View Toggle */}
             <div className="flex items-center justify-between">
               <h3 className="text-white font-semibold flex items-center gap-2">
@@ -1025,8 +1108,8 @@ export function CustomerPortal() {
               const usage =
                 usageHistory.find((u) => u.period === usageViewMode) ||
                 usageHistory[0];
-              const quota = data.usage?.quota_gb || usage?.quota_gb || 0;
-              const used = data.usage?.total_gb || usage?.total_gb || 0;
+              const quota = liveQuotaGb || usage?.quota_gb || 0;
+              const used = liveUsedGb || usage?.total_gb || 0;
               const pct = quota > 0 ? (used / quota) * 100 : 0;
               if (pct >= 75 && quota > 0) {
                 return (

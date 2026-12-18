@@ -14,7 +14,18 @@ import { useToast } from "../hooks/useToast";
 
 const API = import.meta.env.VITE_API_URL || "/api";
 
+// A fresh visual theme is chosen on every visit so each login feels distinct.
+const THEMES = [
+  { name: "Circuit", bg: "from-slate-950 via-blue-950 to-slate-900", accent: "bg-cyan-500", text: "text-cyan-300", glow: "rgba(34,211,238,0.18)" },
+  { name: "Signal", bg: "from-zinc-950 via-emerald-950 to-slate-900", accent: "bg-emerald-500", text: "text-emerald-300", glow: "rgba(16,185,129,0.18)" },
+  { name: "Pulse", bg: "from-slate-950 via-fuchsia-950 to-slate-900", accent: "bg-fuchsia-500", text: "text-fuchsia-300", glow: "rgba(217,70,239,0.18)" },
+  { name: "Fiber", bg: "from-slate-950 via-indigo-950 to-slate-900", accent: "bg-indigo-500", text: "text-indigo-300", glow: "rgba(99,102,241,0.18)" },
+  { name: "Core", bg: "from-zinc-950 via-orange-950 to-slate-900", accent: "bg-orange-500", text: "text-orange-300", glow: "rgba(249,115,22,0.18)" },
+];
+const pickTheme = () => THEMES[Math.floor(Math.random() * THEMES.length)];
+
 export default function CustomerPortalLogin() {
+  const [theme] = useState(pickTheme);
   const [loginMethod, setLoginMethod] = useState("phone");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
@@ -114,8 +125,34 @@ export default function CustomerPortalLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-emerald-900 via-slate-900 to-gray-900 flex items-center justify-center p-4">
-      <div className="w-full max-w-md">
+    <div
+      className={`relative min-h-screen bg-gradient-to-br ${theme.bg} flex items-center justify-center p-4 overflow-hidden`}
+    >
+      {/* Animated network grid background */}
+      <div
+        className="pointer-events-none absolute inset-0 opacity-40"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px)",
+          backgroundSize: "44px 44px",
+          animation: "portalGridDrift 18s linear infinite",
+          maskImage: "radial-gradient(ellipse at center, black 30%, transparent 80%)",
+        }}
+      />
+      <div
+        className="pointer-events-none absolute -top-32 -left-32 w-96 h-96 rounded-full blur-3xl"
+        style={{ background: theme.glow, animation: "portalPulse 6s ease-in-out infinite" }}
+      />
+      <div
+        className="pointer-events-none absolute -bottom-32 -right-32 w-96 h-96 rounded-full blur-3xl"
+        style={{ background: theme.glow, animation: "portalPulse 8s ease-in-out infinite reverse" }}
+      />
+      <style>{`
+        @keyframes portalGridDrift { from { background-position: 0 0; } to { background-position: 44px 44px; } }
+        @keyframes portalPulse { 0%,100% { transform: scale(1); opacity: .6; } 50% { transform: scale(1.25); opacity: 1; } }
+      `}</style>
+
+      <div className="w-full max-w-md relative z-10">
         {/* Back button */}
         <button
           onClick={() => navigate("/")}
@@ -127,12 +164,16 @@ export default function CustomerPortalLogin() {
 
         {/* Logo and Title */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-emerald-600 rounded-2xl mb-4">
+          <div
+            className={`inline-flex items-center justify-center w-16 h-16 ${theme.accent} rounded-2xl mb-4 shadow-lg`}
+            style={{ boxShadow: `0 0 30px ${theme.glow}` }}
+          >
             <Smartphone className="w-8 h-8 text-white" />
           </div>
           <h1 className="text-3xl font-bold text-white mb-2">
             Customer Portal
           </h1>
+          <p className={`text-sm ${theme.text} mb-1`}>{theme.name} · Secure Access</p>
           <p className="text-gray-400">Sign in to view your account</p>
         </div>
 
@@ -149,7 +190,7 @@ export default function CustomerPortalLogin() {
                   onClick={() =>
                     setLoginMethod(loginMethod === "phone" ? "username" : "phone")
                   }
-                  className="text-xs text-emerald-400 hover:text-emerald-300"
+                  className={`text-xs ${theme.text} hover:text-white`}
                 >
                   {loginMethod === "phone"
                     ? "Use username instead"
@@ -161,7 +202,7 @@ export default function CustomerPortalLogin() {
                   type="tel"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/40 focus:border-transparent"
                   placeholder="e.g., +254712345678"
                   required
                   autoFocus
@@ -171,7 +212,7 @@ export default function CustomerPortalLogin() {
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent"
+                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/40 focus:border-transparent"
                   placeholder="Enter your username"
                   autoComplete="username"
                   required
@@ -193,7 +234,7 @@ export default function CustomerPortalLogin() {
                       ? setPin(e.target.value)
                       : setPassword(e.target.value)
                   }
-                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent pr-12"
+                  className="w-full px-4 py-3 bg-white/5 border border-white/10 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-white/40 focus:border-transparent pr-12"
                   placeholder={
                     loginMethod === "phone"
                       ? "Enter your PIN"
@@ -239,7 +280,7 @@ export default function CustomerPortalLogin() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+              className={`w-full ${theme.accent} hover:brightness-110 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-lg transition-all flex items-center justify-center gap-2`}
             >
               {loading ? (
                 <>
@@ -256,8 +297,8 @@ export default function CustomerPortalLogin() {
           </form>
 
           {/* Help */}
-          <div className="mt-6 p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
-            <p className="text-sm text-emerald-300 mb-1 font-medium">
+          <div className="mt-6 p-4 bg-white/5 border border-white/10 rounded-lg">
+            <p className={`text-sm ${theme.text} mb-1 font-medium`}>
               Need Help?
             </p>
             <p className="text-xs text-gray-400">
