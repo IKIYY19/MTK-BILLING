@@ -139,10 +139,14 @@ async function applyPayment(customerId, amount, reference = "") {
       // Push the full-access profile back to the router after commit.
       try {
         const provisioning = require("./mikrotikProvisioning");
-        const expanded = await billing.getSubscriptionById(sub.id);
-        if (expanded) {
-          await provisioning.reconcileSubscription(expanded, { forceReconnect: true });
-        }
+        // Use the freshly-updated state directly. Re-reading from a cache
+        // could still show "suspended" and re-apply the payment wall.
+        const activeSubscription = {
+          ...sub,
+          status: "active",
+          end_date: newEndDate,
+        };
+        await provisioning.reconcileSubscription(activeSubscription, { forceReconnect: true });
       } catch (error) {
         require("../utils/logger").warn("[CustomerPayment] router sync failed", {
           error: error.message,
