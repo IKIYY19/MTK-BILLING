@@ -19,6 +19,7 @@ import {
   MapPin,
   Smartphone,
   Users,
+  KeyRound,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { PageHeader } from "../../components/PageHeader";
@@ -412,6 +413,28 @@ export function BillingCustomers() {
     }
   };
 
+  // Generate a fresh portal link, password and PIN for an existing customer.
+  const handleGenerateLogin = async (c) => {
+    try {
+      const [urlRes, pinRes] = await Promise.all([
+        axios.post(`${API}/billing/customers/${c.id}/portal-url`),
+        axios.post(`${API}/billing/customers/${c.id}/reset-pin`),
+      ]);
+      setPortalUrl(urlRes.data.portal_url);
+      setPortalCredentials({
+        username: urlRes.data.portal_username,
+        password: urlRes.data.password,
+        pin: pinRes.data.pin,
+      });
+      toast.success(`New login generated for ${c.name}`);
+    } catch (error) {
+      toast.error(
+        "Failed to generate login",
+        error.response?.data?.error || error.message,
+      );
+    }
+  };
+
   const editCustomer = (c) => {
     setEditing(c);
     setForm({
@@ -666,6 +689,7 @@ export function BillingCustomers() {
                         <Button variant="outline" size="sm" onClick={() => navigate(`/portal/${c.id}`)} title="Open customer portal" aria-label={`Open ${c.name} portal`}><ExternalLink className="w-3.5 h-3.5" /></Button>
                         <Button variant="outline" size="sm" onClick={() => setStkTarget(c)} title="Send M-Pesa STK Push" aria-label={`Request M-Pesa payment from ${c.name}`}><Smartphone className="w-3.5 h-3.5" /></Button>
                         <Button variant="outline" size="sm" onClick={() => editCustomer(c)} title="Edit customer" aria-label={`Edit ${c.name}`}><Pencil className="w-3.5 h-3.5" /></Button>
+                        <Button variant="outline" size="sm" onClick={() => handleGenerateLogin(c)} title="Generate new portal login" aria-label={`Generate new login for ${c.name}`}><KeyRound className="w-3.5 h-3.5" /></Button>
                         <Button variant="outline" size="sm" onClick={() => handleDelete(c.id)} title="Delete customer" aria-label={`Delete ${c.name}`}><Trash2 className="w-3.5 h-3.5" /></Button>
                       </div>
                     </td>
@@ -1066,6 +1090,28 @@ export function BillingCustomers() {
                         </Button>
                       </div>
                     </div>
+                    {portalCredentials.pin && (
+                      <div>
+                        <div className="text-xs text-zinc-500 mb-1">Portal PIN (phone + PIN login)</div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            readOnly
+                            value={portalCredentials.pin}
+                            className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-3 py-2 text-sm text-white font-mono"
+                          />
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              navigator.clipboard.writeText(portalCredentials.pin);
+                              toast.success("PIN copied to clipboard");
+                            }}
+                          >
+                            Copy
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

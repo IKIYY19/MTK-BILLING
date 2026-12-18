@@ -22,6 +22,8 @@ import {
   AlertTriangle,
   Smartphone,
   Download,
+  Trash2,
+  KeyRound,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { MpesaStkModal } from "../../components/MpesaStkModal";
@@ -170,6 +172,37 @@ export function BillingCustomerDetail() {
       toast.error("Failed to reset PIN", e.response?.data?.error || e.message);
     } finally {
       setResettingPin(false);
+    }
+  };
+
+  // Generate a complete fresh set of portal logins (token link, password and PIN).
+  const generateNewLogin = async () => {
+    setGeneratingUrl(true);
+    try {
+      const [urlRes, pinRes] = await Promise.all([
+        axios.post(`${API}/billing/customers/${id}/portal-url`),
+        axios.post(`${API}/billing/customers/${id}/reset-pin`),
+      ]);
+      setPortalInfo(urlRes.data);
+      setNewPassword(urlRes.data.password || null);
+      setNewPin(pinRes.data.pin || null);
+      setPortalModal(true);
+      toast.success("New customer login generated");
+    } catch (e) {
+      toast.error("Failed to generate login", e.response?.data?.error || e.message);
+    } finally {
+      setGeneratingUrl(false);
+    }
+  };
+
+  const deleteCustomer = async () => {
+    if (!window.confirm(`Delete ${customer.name}? This cannot be undone.`)) {return;}
+    try {
+      await axios.delete(`${API}/billing/customers/${id}`);
+      toast.success("Customer deleted");
+      navigate("/billing-customers");
+    } catch (e) {
+      toast.error("Failed to delete customer", e.response?.data?.error || e.message);
     }
   };
 
@@ -351,6 +384,23 @@ export function BillingCustomerDetail() {
           >
             <Link className="w-4 h-4" />
             <span className="hidden sm:inline">Portal Access</span>
+          </button>
+          <button
+            onClick={generateNewLogin}
+            disabled={generatingUrl}
+            title="Generate a new portal link, password and PIN"
+            className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors"
+          >
+            <KeyRound className="w-4 h-4" />
+            <span className="hidden sm:inline">{generatingUrl ? "Generating..." : "New Login"}</span>
+          </button>
+          <button
+            onClick={deleteCustomer}
+            title="Delete this customer"
+            className="bg-red-600/80 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors"
+          >
+            <Trash2 className="w-4 h-4" />
+            <span className="hidden sm:inline">Delete</span>
           </button>
         </div>
       </div>

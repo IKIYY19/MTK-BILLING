@@ -7,7 +7,6 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  ArrowLeft,
   X,
 } from "lucide-react";
 import { useToast } from "../hooks/useToast";
@@ -153,15 +152,6 @@ export default function CustomerPortalLogin() {
       `}</style>
 
       <div className="w-full max-w-md relative z-10">
-        {/* Back button */}
-        <button
-          onClick={() => navigate("/")}
-          className="flex items-center gap-2 text-gray-400 hover:text-white mb-6 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span className="text-sm">Back to main site</span>
-        </button>
-
         {/* Logo and Title */}
         <div className="text-center mb-8">
           <div
