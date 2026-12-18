@@ -832,6 +832,32 @@ export function CustomerPortal() {
               </div>
             )}
 
+            {/* Account balance — credit carried forward for renewals */}
+            <div className="mb-4 rounded-2xl border border-blue-500/25 bg-blue-500/10 p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-12 h-12 rounded-xl bg-blue-500/20 flex items-center justify-center">
+                  <DollarSign className="w-6 h-6 text-blue-300" />
+                </div>
+                <div>
+                  <p className="text-blue-300 font-semibold">Account Balance</p>
+                  <p className="text-3xl font-bold text-white">
+                    KES {Number(creditStatus?.balance || 0).toFixed(2)}
+                  </p>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    {creditStatus?.balance > 0
+                      ? "Credit carries forward to your next renewal"
+                      : "Top up to cover your plan or renew early"}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowPayModal(true)}
+                className="bg-blue-500 hover:bg-blue-400 text-white px-6 py-3 rounded-xl font-bold transition-all"
+              >
+                Top Up
+              </button>
+            </div>
+
             {/* Stats Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Outstanding Balance - Pay Now Card */}
@@ -896,6 +922,59 @@ export function CustomerPortal() {
                 color="blue"
                 sub={realtime?.plan_name ? `${realtime.plan_name} plan` : "billing cycle"}
               />
+            </div>
+
+            {/* Live traffic trend on the dashboard */}
+            <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/60 p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-white font-semibold flex items-center gap-2">
+                  <Activity className="w-5 h-5" />
+                  Live Traffic Trend
+                </h3>
+                <span className="flex items-center gap-2 text-xs text-zinc-500">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  Live · last 24h · refreshes every 15s
+                </span>
+              </div>
+              {trafficHistory.length > 1 ? (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={trafficHistory} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="dashRx" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#22d3ee" stopOpacity={0.5} />
+                          <stop offset="95%" stopColor="#22d3ee" stopOpacity={0} />
+                        </linearGradient>
+                        <linearGradient id="dashTx" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#a78bfa" stopOpacity={0.5} />
+                          <stop offset="95%" stopColor="#a78bfa" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#27272a" />
+                      <XAxis dataKey="time" tickFormatter={(t) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} stroke="#71717a" tick={{ fontSize: 11 }} minTickGap={40} />
+                      <YAxis stroke="#71717a" tick={{ fontSize: 11 }} unit=" Mb/s" />
+                      <Tooltip
+                        contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 12 }}
+                        labelFormatter={(t) => new Date(t).toLocaleString()}
+                        formatter={(v, n) => [`${Number(v).toFixed(3)} Mb/s`, n === "rx_mbps" ? "Download" : "Upload"]}
+                      />
+                      <Area type="monotone" dataKey="rx_mbps" stroke="#22d3ee" fill="url(#dashRx)" strokeWidth={2} name="rx_mbps" />
+                      <Area type="monotone" dataKey="tx_mbps" stroke="#a78bfa" fill="url(#dashTx)" strokeWidth={2} name="tx_mbps" />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              ) : (
+                <div className="h-40 flex items-center justify-center text-zinc-500 text-sm">
+                  Collecting live traffic samples… the chart appears within a minute.
+                </div>
+              )}
+              <div className="flex gap-4 mt-3 text-xs">
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-cyan-400" /> Download</span>
+                <span className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-violet-400" /> Upload</span>
+                <span className="ml-auto text-zinc-500">
+                  Now: {(realtime?.traffic?.rx_bytes || 0) > 0 ? "live" : "waiting for session"}
+                </span>
+              </div>
             </div>
 
             {/* Quota Progress */}
@@ -1062,14 +1141,14 @@ export function CustomerPortal() {
                         tick={{ fontSize: 11 }}
                         minTickGap={40}
                       />
-                      <YAxis stroke="#71717a" tick={{ fontSize: 11 }} unit=" GB" />
+                      <YAxis stroke="#71717a" tick={{ fontSize: 11 }} unit=" Mb/s" />
                       <Tooltip
                         contentStyle={{ background: "#18181b", border: "1px solid #3f3f46", borderRadius: 12 }}
                         labelFormatter={(t) => new Date(t).toLocaleString()}
-                        formatter={(v, n) => [`${Number(v).toFixed(3)} GB`, n === "rx_gb" ? "Download" : "Upload"]}
+                        formatter={(v, n) => [`${Number(v).toFixed(3)} Mb/s`, n === "rx_mbps" ? "Download" : "Upload"]}
                       />
-                      <Area type="monotone" dataKey="rx_gb" stroke="#22d3ee" fill="url(#rxGrad)" strokeWidth={2} name="rx_gb" />
-                      <Area type="monotone" dataKey="tx_gb" stroke="#a78bfa" fill="url(#txGrad)" strokeWidth={2} name="tx_gb" />
+                      <Area type="monotone" dataKey="rx_mbps" stroke="#22d3ee" fill="url(#rxGrad)" strokeWidth={2} name="rx_mbps" />
+                      <Area type="monotone" dataKey="tx_mbps" stroke="#a78bfa" fill="url(#txGrad)" strokeWidth={2} name="tx_mbps" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>

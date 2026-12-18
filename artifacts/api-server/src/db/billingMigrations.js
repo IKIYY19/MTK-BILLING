@@ -3,6 +3,10 @@
  */
 
 const billingMigrations = [
+  // Portal brute-force protection.
+  `ALTER TABLE customers ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE customers ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP`,
+
   // Traffic snapshots for live customer bandwidth trends.
   `CREATE TABLE IF NOT EXISTS customer_traffic_snapshots (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

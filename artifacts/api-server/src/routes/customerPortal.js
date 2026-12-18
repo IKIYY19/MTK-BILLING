@@ -266,15 +266,27 @@ router.get("/:customerId/traffic-history", async (req, res) => {
        ORDER BY recorded_at ASC`,
       [req.params.customerId],
     );
+    let prev = null;
     const points = result.rows.map((r) => {
       const rx = Number(r.rx_bytes || 0);
       const tx = Number(r.tx_bytes || 0);
-      return {
+      const seconds = prev
+        ? Math.max(1, (new Date(r.recorded_at) - prev.at) / 1000)
+        : 0;
+      // Per-interval throughput. Counter resets on reconnect are ignored so a
+      // redial does not appear as a huge negative spike.
+      const rxDelta = prev && rx >= prev.rx ? rx - prev.rx : 0;
+      const txDelta = prev && tx >= prev.tx ? tx - prev.tx : 0;
+      const point = {
         time: r.recorded_at,
         rx_gb: rx / 1073741824,
         tx_gb: tx / 1073741824,
         total_gb: (rx + tx) / 1073741824,
+        rx_mbps: seconds ? (rxDelta * 8) / seconds / 1e6 : 0,
+        tx_mbps: seconds ? (txDelta * 8) / seconds / 1e6 : 0,
       };
+      prev = { at: new Date(r.recorded_at), rx, tx };
+      return point;
     });
     res.json({ success: true, points });
   } catch (e) {

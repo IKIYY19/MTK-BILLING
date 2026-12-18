@@ -25,6 +25,7 @@ const pickTheme = () => THEMES[Math.floor(Math.random() * THEMES.length)];
 
 export default function CustomerPortalLogin() {
   const [theme] = useState(pickTheme);
+  const [locked, setLocked] = useState(false);
   const [loginMethod, setLoginMethod] = useState("phone");
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
@@ -60,10 +61,16 @@ export default function CustomerPortalLogin() {
       navigate(`/portal/${response.data.customer.id}`);
     } catch (error) {
       console.error("Login error:", error);
-      toast.error(
-        "Login failed",
-        error.response?.data?.error || "Invalid portal credentials",
-      );
+      if (error.response?.status === 423) {
+        setLocked(true);
+        setShowForgotPin(true);
+        toast.error("Account locked", error.response?.data?.error);
+      } else {
+        toast.error(
+          "Login failed",
+          error.response?.data?.error || "Invalid portal credentials",
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -166,6 +173,15 @@ export default function CustomerPortalLogin() {
           <p className={`text-sm ${theme.text} mb-1`}>{theme.name} · Secure Access</p>
           <p className="text-gray-400">Sign in to view your account</p>
         </div>
+
+        {locked && (
+          <div className="mb-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
+            <p className="text-sm font-semibold text-red-300">Account temporarily locked</p>
+            <p className="text-xs text-red-200/80 mt-1">
+              Too many incorrect login attempts. Use “Forgot PIN?” below to reset with the code sent to your phone, or contact your provider.
+            </p>
+          </div>
+        )}
 
         {/* Login Form */}
         <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-8 border border-white/20">

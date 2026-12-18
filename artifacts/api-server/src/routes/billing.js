@@ -617,6 +617,72 @@ router.post("/customers/:id/reset-password", async (req, res) => {
   }
 });
 
+// Customer account balance (credit ledger) for admin customer details.
+router.get("/customers/:id/credit", async (req, res) => {
+  try {
+    const status = await require("../services/customerPaymentService").getStatus(
+      req.params.id,
+    );
+    res.json({ success: true, ...status });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Unlock a customer portal account locked after repeated failed logins.
+router.post("/customers/:id/unlock-portal", async (req, res) => {
+  try {
+    if (!global.dbAvailable || !global.db) {
+      return res.status(503).json({ error: "PostgreSQL storage unavailable" });
+    }
+    await global.db.query(
+      `UPDATE customers SET failed_login_attempts = 0, locked_until = NULL,
+       updated_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      [req.params.id],
+    );
+    res.json({ success: true, message: "Customer portal account unlocked" });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Full customer-data export for backups (admin only).
+router.get("/customers-export", async (req, res) => {
+  try {
+    if (!global.dbAvailable || !global.db) {
+      return res.status(503).json({ error: "PostgreSQL storage unavailable" });
+    }
+    const tables = [
+      "customers", "subscriptions", "invoices", "payments",
+      "customer_credits", "customer_credit_transactions",
+      "customer_traffic_snapshots",
+    ];
+    const data = {};
+    for (const table of tables) {
+      const result = await global.db.query(`SELECT * FROM ${table}`);
+      data[table] = result.rows;
+    }
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="customers-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+    );
+    res.json({ exported_at: new Date().toISOString(), data });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Manually trigger a customer-data backup snapshot.
+router.post("/customers-backup", async (req, res) => {
+  try {
+    const backup = await require("../cron/customerDataBackup").runCustomerBackup();
+    res.json({ success: true, backup });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // ═══════════════════════════════════════
 // PAYMENT PROMPTS (M-Pesa STK Push)
 // ═══════════════════════════════════════

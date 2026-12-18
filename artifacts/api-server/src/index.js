@@ -1001,6 +1001,13 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start STK reconciliation scheduler", { error: e.message });
       }
+      // Daily customer-data backup
+      try {
+        require("./cron/customerDataBackup").startCron();
+        logger.info("Customer data backup scheduler started");
+      } catch (e) {
+        logger.warn("Could not start customer data backup scheduler", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {

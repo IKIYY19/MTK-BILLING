@@ -20,6 +20,8 @@ import {
   Smartphone,
   Users,
   KeyRound,
+  Download,
+  Database,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { PageHeader } from "../../components/PageHeader";
@@ -413,6 +415,35 @@ export function BillingCustomers() {
     }
   };
 
+  const handleExportCustomers = async () => {
+    try {
+      const token = localStorage.getItem("token");
+      const res = await fetch(`${API}/billing/customers-export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) { throw new Error("Export failed"); }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `customers-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      window.URL.revokeObjectURL(url);
+      toast.success("Customer data exported");
+    } catch (e) {
+      toast.error("Export failed", e.message);
+    }
+  };
+
+  const handleBackupCustomers = async () => {
+    try {
+      await axios.post(`${API}/billing/customers-backup`);
+      toast.success("Customer data backup saved");
+    } catch (e) {
+      toast.error("Backup failed", e.response?.data?.error || e.message);
+    }
+  };
+
   // Generate a fresh portal link, password and PIN for an existing customer.
   const handleGenerateLogin = async (c) => {
     try {
@@ -536,6 +567,20 @@ export function BillingCustomers() {
               ))}
             </select>
           )}
+          <Button
+            variant="outline"
+            onClick={handleBackupCustomers}
+            title="Save a customer data backup snapshot"
+          >
+            <Database className="w-4 h-4 mr-2" /> Backup
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleExportCustomers}
+            title="Download all customer data as JSON"
+          >
+            <Download className="w-4 h-4 mr-2" /> Export
+          </Button>
           <Button
             onClick={() => {
               setEditing(null);

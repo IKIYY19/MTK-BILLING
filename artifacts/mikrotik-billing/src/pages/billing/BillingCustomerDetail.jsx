@@ -60,9 +60,13 @@ export function BillingCustomerDetail() {
   const [presence, setPresence] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [branches, setBranches] = useState([]);
+  const [creditStatus, setCreditStatus] = useState(null);
 
   useEffect(() => {
     fetchCustomer();
+    axios.get(`${API}/billing/customers/${id}/credit`)
+      .then(({ data }) => setCreditStatus(data))
+      .catch(() => setCreditStatus(null));
   }, [id]);
 
   useEffect(() => {
@@ -192,6 +196,16 @@ export function BillingCustomerDetail() {
       toast.error("Failed to generate login", e.response?.data?.error || e.message);
     } finally {
       setGeneratingUrl(false);
+    }
+  };
+
+  const unlockPortal = async () => {
+    try {
+      await axios.post(`${API}/billing/customers/${id}/unlock-portal`);
+      toast.success("Portal account unlocked");
+      fetchCustomer();
+    } catch (e) {
+      toast.error("Failed to unlock portal", e.response?.data?.error || e.message);
     }
   };
 
@@ -404,6 +418,45 @@ export function BillingCustomerDetail() {
           </button>
         </div>
       </div>
+
+      {customer.locked_until && new Date(customer.locked_until) > new Date() && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4">
+          <div>
+            <p className="font-semibold text-red-300">Portal account locked</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Locked until {new Date(customer.locked_until).toLocaleString()} after {customer.failed_login_attempts || 0} failed attempts.
+            </p>
+          </div>
+          <button
+            onClick={unlockPortal}
+            className="bg-red-600 hover:bg-red-500 text-white px-5 py-2.5 rounded-lg flex items-center gap-2"
+          >
+            <Shield className="w-4 h-4" /> Unlock Portal
+          </button>
+        </div>
+      )}
+
+      {/* Account balance */}
+      {creditStatus && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-blue-500/25 bg-blue-500/10 p-4">
+          <div>
+            <p className="text-sm text-blue-300">Account Balance</p>
+            <p className="text-3xl font-bold text-white">
+              KES {Number(creditStatus.balance || 0).toFixed(2)}
+            </p>
+            <p className="text-xs text-slate-400 mt-1">
+              Plan price KES {Number(creditStatus.plan_price || 0).toFixed(2)}
+              {creditStatus.balance > 0 && " · Credit carries forward to renewal"}
+            </p>
+          </div>
+          <button
+            onClick={() => setStkModal(true)}
+            className="bg-green-600 hover:bg-green-500 text-white px-5 py-2.5 rounded-lg flex items-center gap-2"
+          >
+            <Smartphone className="w-4 h-4" /> Collect Payment
+          </button>
+        </div>
+      )}
 
       {/* Info Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">

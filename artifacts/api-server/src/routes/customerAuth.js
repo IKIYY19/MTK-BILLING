@@ -19,7 +19,27 @@ const CUSTOMER_JWT_SECRET = crypto
   .update("customer-portal-auth")
   .digest("hex");
 const CUSTOMER_JWT_EXPIRES = "24h";
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 30;
 const notificationService = require("../services/notificationService");
+
+function isLocked(customer) {
+  return Boolean(
+    customer.locked_until && new Date(customer.locked_until).getTime() > Date.now(),
+  );
+}
+
+async function recordFailedLogin(customer) {
+  const attempts = Number(customer.failed_login_attempts || 0) + 1;
+  const fields = { failed_login_attempts: attempts };
+  if (attempts >= MAX_FAILED_LOGINS) {
+    fields.locked_until = new Date(Date.now() + LOCK_MINUTES * 60000).toISOString();
+  }
+  await updateCustomerFields(customer.id, fields);
+}
+
+const LOCKED_MESSAGE =
+  "Account locked after too many failed login attempts. Use 'Forgot PIN' to reset with the code sent to your phone, or contact your provider.";
 router.use(audit.customerPortalAuthMiddleware);
 
 // Generate secure PIN hash
@@ -78,10 +98,15 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "Invalid login credentials" });
     }
 
+    if (isLocked(cust)) {
+      return res.status(423).json({ error: LOCKED_MESSAGE });
+    }
+
     if (phoneLogin && !cust.portal_pin_hash) {
       // A PIN derived from the phone number is not a real credential. It is
       // disabled by default and only available as an explicit migration aid.
       if (process.env.ALLOW_PHONE_SUFFIX_PIN !== "true") {
+        await recordFailedLogin(cust);
         opsAlertService.recordPortalLoginFailure(req, identity);
         return res.status(401).json({
           error: "Invalid login credentials. Ask the operator to set your portal PIN.",
@@ -89,6 +114,7 @@ router.post("/login", async (req, res) => {
       }
       const defaultPin = normalizedPhone.replace(/\D/g, "").slice(-4);
       if (pin !== defaultPin) {
+        await recordFailedLogin(cust);
         opsAlertService.recordPortalLoginFailure(req, identity);
         return res.status(401).json({ error: "Invalid login credentials" });
       }
@@ -96,15 +122,20 @@ router.post("/login", async (req, res) => {
       await updateCustomerFields(cust.id, {
         portal_pin_hash: newPinHash,
         last_portal_login: new Date().toISOString(),
+        failed_login_attempts: 0,
+        locked_until: null,
       });
     } else if (phoneLogin) {
       const valid = await verifyPIN(pin, cust.portal_pin_hash);
       if (!valid) {
+        await recordFailedLogin(cust);
         opsAlertService.recordPortalLoginFailure(req, identity);
-      return res.status(401).json({ error: "Invalid login credentials" });
+        return res.status(401).json({ error: "Invalid login credentials" });
       }
       await updateCustomerFields(cust.id, {
         last_portal_login: new Date().toISOString(),
+        failed_login_attempts: 0,
+        locked_until: null,
       });
     } else {
       const passwordHashes = [cust.portal_password_hash, cust.portal_pin_hash].filter(
@@ -118,11 +149,14 @@ router.post("/login", async (req, res) => {
         }
       }
       if (!valid) {
+        await recordFailedLogin(cust);
         opsAlertService.recordPortalLoginFailure(req, identity);
-      return res.status(401).json({ error: "Invalid login credentials" });
+        return res.status(401).json({ error: "Invalid login credentials" });
       }
       await updateCustomerFields(cust.id, {
         last_portal_login: new Date().toISOString(),
+        failed_login_attempts: 0,
+        locked_until: null,
       });
     }
 
@@ -272,6 +306,8 @@ const customerAuthFields = new Set([
   "last_portal_login",
   "pin_reset_code",
   "pin_reset_expires",
+  "failed_login_attempts",
+  "locked_until",
 ]);
 
 async function updateCustomerFields(customerId, fields) {
@@ -397,6 +433,8 @@ router.post("/reset-pin", passwordResetLimiter, async (req, res) => {
       portal_pin_hash: newPinHash,
       pin_reset_code: null,
       pin_reset_expires: null,
+      failed_login_attempts: 0,
+      locked_until: null,
     });
 
     res.json({
