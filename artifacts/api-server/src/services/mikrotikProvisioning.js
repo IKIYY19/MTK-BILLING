@@ -225,14 +225,20 @@ async function executeUpsertSecretDirectly(subscription, options = {}) {
       subscription.mikrotik_connection_id,
       subscription.pppoe_username,
     );
-  } else if (options.forceReconnect) {
-    // PPPoE profile changes only take effect on the next login. After a
-    // successful payment the active session may still be using the
-    // payment-wall profile, so drop it and let the CPE redial immediately.
-    await disconnectActiveSession(
-      subscription.mikrotik_connection_id,
-      subscription.pppoe_username,
-    );
+  } else if (options.clearWall) {
+    // The wall is enforced by firewall rules matching this IP in an
+    // address-list. Clearing it restores access instantly without dropping
+    // the session — many CPEs do not auto-redial promptly when kicked.
+    try {
+      await clearPaymentWallForSession(
+        subscription.mikrotik_connection_id,
+        subscription.pppoe_username,
+      );
+    } catch (error) {
+      logger.warn("[Provisioning] payment-wall cleanup failed", {
+        username: subscription.pppoe_username, error: error.message,
+      });
+    }
   }
 
   return {
@@ -240,7 +246,6 @@ async function executeUpsertSecretDirectly(subscription, options = {}) {
     status: "synced",
     action: existing ? "updated" : "created",
     live_rate: liveRate,
-    reconnected: Boolean(subscription.status === "active" && options.forceReconnect),
     message: existing
       ? "PPPoE secret updated on MikroTik"
       : "PPPoE secret created on MikroTik",
@@ -260,6 +265,32 @@ async function disconnectActiveSession(connectionId, username) {
     numbers: activeSession[".id"] || activeSession.name,
   });
   return true;
+}
+
+/**
+ * Remove a connected customer's IP from the payment-wall address-list.
+ * The wall blocks traffic purely via firewall rules that match this list, so
+ * clearing the entry restores internet immediately — without dropping the
+ * PPPoE session (which may not auto-redial on every CPE).
+ */
+async function clearPaymentWallForSession(connectionId, username) {
+  const active = await print(connectionId, "/ppp/active", ".id,name,address");
+  const session = active.find((s) => s.name === username);
+  if (!session || !session.address) {
+    return false;
+  }
+  const entries = await print(
+    connectionId, "/ip/firewall/address-list", ".id,list,address",
+  );
+  const targets = entries.filter(
+    (e) => e.list === PAYMENT_WALL_LIST && e.address === session.address,
+  );
+  for (const entry of targets) {
+    await execute(connectionId, "/ip/firewall/address-list/remove", {
+      numbers: entry[".id"] || entry.id || entry.address,
+    });
+  }
+  return targets.length > 0;
 }
 
 async function executeSuspendSecretDirectly(subscription) {
@@ -540,6 +571,7 @@ module.exports = {
   reconcileSubscription,
   executeUpsertSecretDirectly,
   applyRateLimitToActiveSession,
+  clearPaymentWallForSession,
   executeSuspendSecretDirectly,
   executeDeleteSecretDirectly,
   ensurePaymentWall,

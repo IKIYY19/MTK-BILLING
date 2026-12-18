@@ -146,7 +146,7 @@ async function applyPayment(customerId, amount, reference = "") {
           status: "active",
           end_date: newEndDate,
         };
-        await provisioning.reconcileSubscription(activeSubscription, { forceReconnect: true });
+        await provisioning.reconcileSubscription(activeSubscription, { clearWall: true });
       } catch (error) {
         require("../utils/logger").warn("[CustomerPayment] router sync failed", {
           error: error.message,
