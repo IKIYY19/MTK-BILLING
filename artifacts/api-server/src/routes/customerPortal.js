@@ -333,10 +333,14 @@ router.post("/:customerId/pay", async (req, res) => {
     // Safaricom expects 2547XXXXXXX (no + prefix, no spaces).
     const mpesaPhone = String(phone || "").replace(/[\s+]/g, "");
     const mpesa = await require("./payments").getMpesaService();
+    // Show the customer's real account number on the M-Pesa prompt so the
+    // payment is recognisable and matches their portal account (e.g. GH-00001).
+    // Safaricom caps AccountReference at 12 characters.
+    const accountRef = String(customer.account_number || customer.id || `CUST-${Date.now()}`).slice(0, 12);
     const mpesaResult = await mpesa.stkPush(
       mpesaPhone,
       parsedAmount,
-      `CUST-${Date.now()}`,
+      accountRef,
       `Payment from ${customer.name}`,
     );
 

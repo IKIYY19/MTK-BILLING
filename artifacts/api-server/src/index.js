@@ -994,6 +994,13 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start customer traffic scheduler", { error: e.message });
       }
+      // Reconcile STK payments whose callbacks were missed
+      try {
+        require("./cron/stkReconcile").startCron();
+        logger.info("STK reconciliation scheduler started");
+      } catch (e) {
+        logger.warn("Could not start STK reconciliation scheduler", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {

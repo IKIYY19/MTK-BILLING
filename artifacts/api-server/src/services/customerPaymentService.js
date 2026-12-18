@@ -140,7 +140,9 @@ async function applyPayment(customerId, amount, reference = "") {
       try {
         const provisioning = require("./mikrotikProvisioning");
         const expanded = await billing.getSubscriptionById(sub.id);
-        if (expanded) {await provisioning.reconcileSubscription(expanded);}
+        if (expanded) {
+          await provisioning.reconcileSubscription(expanded, { forceReconnect: true });
+        }
       } catch (error) {
         require("../utils/logger").warn("[CustomerPayment] router sync failed", {
           error: error.message,

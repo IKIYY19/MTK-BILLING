@@ -153,7 +153,7 @@ async function applyRateLimitToActiveSession(connectionId, username, rateLimitSt
   }
 }
 
-async function executeUpsertSecretDirectly(subscription) {
+async function executeUpsertSecretDirectly(subscription, options = {}) {
   if (!subscription.mikrotik_connection_id) {
     return {
       success: false,
@@ -225,6 +225,14 @@ async function executeUpsertSecretDirectly(subscription) {
       subscription.mikrotik_connection_id,
       subscription.pppoe_username,
     );
+  } else if (options.forceReconnect) {
+    // PPPoE profile changes only take effect on the next login. After a
+    // successful payment the active session may still be using the
+    // payment-wall profile, so drop it and let the CPE redial immediately.
+    await disconnectActiveSession(
+      subscription.mikrotik_connection_id,
+      subscription.pppoe_username,
+    );
   }
 
   return {
@@ -232,6 +240,7 @@ async function executeUpsertSecretDirectly(subscription) {
     status: "synced",
     action: existing ? "updated" : "created",
     live_rate: liveRate,
+    reconnected: Boolean(subscription.status === "active" && options.forceReconnect),
     message: existing
       ? "PPPoE secret updated on MikroTik"
       : "PPPoE secret created on MikroTik",
@@ -331,9 +340,9 @@ async function executeDeleteSecretDirectly(subscription) {
   };
 }
 
-async function upsertSubscriptionSecret(subscription) {
+async function upsertSubscriptionSecret(subscription, options = {}) {
   try {
-    return await executeUpsertSecretDirectly(subscription);
+    return await executeUpsertSecretDirectly(subscription, options);
   } catch (error) {
     if (subscription.mikrotik_connection_id) {
       await provisioningQueue.queueTask(subscription.mikrotik_connection_id, "upsert_secret", subscription, "pending", error.message);
@@ -381,9 +390,9 @@ async function deleteSubscriptionSecret(subscription) {
   }
 }
 
-async function reconcileSubscription(subscription) {
+async function reconcileSubscription(subscription, options = {}) {
   if (subscription.status === "active") {
-    return upsertSubscriptionSecret(subscription);
+    return upsertSubscriptionSecret(subscription, options);
   }
 
   return suspendSubscriptionSecret(subscription);
