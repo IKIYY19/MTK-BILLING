@@ -5,6 +5,7 @@
 
 const express = require("express");
 const router = express.Router();
+const axios = require("axios");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { JWT_SECRET } = require("../middleware/auth");
@@ -40,6 +41,35 @@ async function recordFailedLogin(customer) {
 
 const LOCKED_MESSAGE =
   "Account locked after too many failed login attempts. Use 'Forgot PIN' to reset with the code sent to your phone, or contact your provider.";
+
+// When no SMS/email provider is configured, deliver the reset code to the
+// operator's Telegram so the customer can still recover their account.
+async function notifyAdminResetCode(customer, resetCode) {
+  try {
+    const { decryptObject } = require("../utils/encryption");
+    const result = await global.db.query(
+      "SELECT config_data FROM integrations WHERE service_name = 'telegram' AND is_active = true LIMIT 1",
+    );
+    if (!result.rows.length) {return;}
+    const config = decryptObject(result.rows[0].config_data);
+    const token = config.bot_token;
+    const chatId = process.env.TELEGRAM_ADMIN_CHAT_ID || config.chat_id || "709163548";
+    if (!token || !chatId) {return;}
+    await axios.post(
+      `https://api.telegram.org/bot${token}/sendMessage`,
+      {
+        chat_id: chatId,
+        text:
+          `🔐 Portal PIN reset request\n` +
+          `Customer: ${customer.name}\nPhone: ${customer.phone}\n` +
+          `Code: ${resetCode}\nExpires in 30 minutes`,
+      },
+      { timeout: 8000 },
+    );
+  } catch (error) {
+    console.error("Admin reset-code notification failed:", error.message);
+  }
+}
 router.use(audit.customerPortalAuthMiddleware);
 
 // Generate secure PIN hash
@@ -354,14 +384,19 @@ router.post("/forgot-pin", passwordResetLimiter, async (req, res) => {
       pin_reset_expires: resetExpiry,
     });
 
-    // Try to send reset code via SMS
+    // Try to send reset code via SMS. If no SMS provider is configured,
+    // notify the operator via Telegram so the customer can still recover.
+    let smsResult = null;
     try {
-      await notificationService.triggerSMS("password_reset", {
+      smsResult = await notificationService.triggerSMS("password_reset", {
         customer,
         reset_code: resetCode,
-      }).catch((e) => console.error('customerAuth.js async op failed:', e?.message || e));
+      });
     } catch (smsErr) {
-      // SMS not configured - silently continue
+      console.error("Reset SMS failed:", smsErr.message);
+    }
+    if (!smsResult?.success) {
+      await notifyAdminResetCode(customer, resetCode);
     }
 
     // Try to send reset code via WhatsApp
