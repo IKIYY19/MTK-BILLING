@@ -202,6 +202,7 @@ function TwoFactorSetup() {
 export function SettingsPage() {
   const { theme, setTheme, mode, setMode, eyeFilter, setEyeFilter, eyeIntensity, setEyeIntensity, themes } = useTheme();
   const [activeTab, setActiveTab] = useState("general");
+  const [updates, setUpdates] = useState(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
@@ -314,6 +315,10 @@ export function SettingsPage() {
     fetchPermissions();
     fetchWireguard();
     fetchNotificationSettings();
+    axios
+      .get(`${API}/settings/updates`)
+      .then(({ data }) => setUpdates(data))
+      .catch(() => setUpdates(null));
   }, []);
 
   const fetchPermissions = async () => {
@@ -613,6 +618,7 @@ export function SettingsPage() {
           "wireguard",
           "security",
           "notifications",
+          "updates",
         ].map((tab) => (
           <button
             key={tab}
@@ -1690,12 +1696,86 @@ export function SettingsPage() {
         </div>
       )}
 
+      {/* Updates */}
+      {activeTab === "updates" && (
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <RotateCcw className="w-5 h-5" /> System Updates
+              </CardTitle>
+              <CardDescription>
+                Real changes shipped to this billing system, with what each one does.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {updates?.current_version && (
+                <div className="mb-6 rounded-lg border border-blue-500/20 bg-blue-500/10 p-4">
+                  <p className="text-xs text-zinc-400">Current version</p>
+                  <p className="text-2xl font-bold text-blue-300">
+                    {updates.current_version}
+                  </p>
+                  <p className="text-xs text-zinc-400 mt-1">
+                    {updates.entries?.length || 0} recorded updates
+                  </p>
+                </div>
+              )}
+              {!updates && (
+                <p className="text-sm text-zinc-400">Loading updates…</p>
+              )}
+              {updates && (!updates.entries || updates.entries.length === 0) && (
+                <p className="text-sm text-zinc-400">No updates recorded yet.</p>
+              )}
+              <div className="space-y-4">
+                {(updates?.entries || []).map((entry, index) => (
+                  <div
+                    key={`${entry.version}-${index}`}
+                    className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                      <h3 className="text-lg font-semibold text-white">
+                        {entry.title}
+                      </h3>
+                      <div className="flex items-center gap-2">
+                        {entry.category && (
+                          <span className="px-2 py-1 rounded text-xs bg-blue-500/15 text-blue-300">
+                            {entry.category}
+                          </span>
+                        )}
+                        <span className="text-xs text-zinc-500">{entry.date}</span>
+                      </div>
+                    </div>
+                    <p className="text-sm text-zinc-300 leading-relaxed">
+                      {entry.description}
+                    </p>
+                    {entry.benefits?.length > 0 && (
+                      <ul className="mt-3 space-y-1">
+                        {entry.benefits.map((benefit, i) => (
+                          <li
+                            key={i}
+                            className="flex items-start gap-2 text-sm text-zinc-400"
+                          >
+                            <Check className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
+                            {benefit}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
       {/* Other tabs - placeholder */}
       {activeTab !== "general" &&
         activeTab !== "permissions" &&
         activeTab !== "wireguard" &&
         activeTab !== "security" &&
-        activeTab !== "notifications" && (
+        activeTab !== "notifications" &&
+        activeTab !== "updates" && (
           <div className="glass rounded-2xl p-12 text-center">
             <div className="text-zinc-500">
               <p className="text-lg font-medium mb-2">

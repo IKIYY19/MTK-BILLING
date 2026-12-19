@@ -4,6 +4,8 @@
  */
 
 const express = require("express");
+const path = require("path");
+const fs = require("fs");
 const { getDb } = require("../db");
 const router = express.Router();
 const slack = require("../services/slackNotifier");
@@ -12,6 +14,26 @@ const { requireRole, ROLES } = require("../middleware/auth");
 const { assertSafeExternalUrl } = require("../utils/urlSafety");
 
 const adminOnly = requireRole(ROLES.ADMIN);
+
+// Real changelog. Version/date entries are written to updates.json at the
+// repository root whenever a meaningful change ships.
+router.get("/updates", (req, res) => {
+  const candidates = [
+    path.join(__dirname, "../../../../updates.json"),
+    path.join(process.cwd(), "updates.json"),
+  ];
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) {
+        return res.json(JSON.parse(fs.readFileSync(file, "utf8")));
+      }
+    } catch (error) {
+      return res.status(500).json({ error: "Could not read updates manifest" });
+    }
+  }
+  res.json({ product: "", current_version: "", entries: [] });
+});
+
 const URL_SETTING_KEYS = new Set(["slack_webhook_url", "wg_server_endpoint"]);
 const SENSITIVE_SETTING = /secret|password|passkey|token|private_key|api_key|webhook|wireguard_settings|client_secret|credential/i;
 

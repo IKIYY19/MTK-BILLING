@@ -1,0 +1,114 @@
+{
+  "product": "Giraffe Networks Billing",
+  "current_version": "2026.12.19",
+  "updated_at": "2026-12-19T06:00:00.000Z",
+  "entries": [
+    {
+      "version": "2026.12.19",
+      "date": "2026-12-19",
+      "title": "RADIUS self-healing on payment",
+      "category": "Fixes",
+      "description": "When a subscription is activated by a payment, the FreeRADIUS user is now re-enabled automatically. Previously a suspended account kept Auth-Type=Reject in RADIUS, so the customer's router was rejected even after paying.",
+      "benefits": [
+        "Internet access resumes as soon as payment is confirmed",
+        "No more repeated PPPoE authentication failures after renewal",
+        "The CPE stays online instead of retrying every 33 seconds"
+      ]
+    },
+    {
+      "version": "2026.12.19",
+      "date": "2026-12-19",
+      "title": "Operator-assisted PIN reset recovery",
+      "category": "Security",
+      "description": "Added a 'Reset Code' action on the customer detail page and a Telegram fallback. When an account is locked or the PIN is forgotten, an operator can generate a code and hand it to the customer.",
+      "benefits": [
+        "Locked customers can recover without waiting for SMS/email",
+        "Reset codes are also sent to the operator's Telegram bot",
+        "Admin can unlock a portal account with one click"
+      ]
+    },
+    {
+      "version": "2026.12.18",
+      "date": "2026-12-18",
+      "title": "Paid plan upgrades and account balance",
+      "category": "Billing",
+      "description": "Plan upgrades are now charged from the customer's credit balance. Downgrades remain free. The portal shows the account balance with a Top Up button and applies an upgrade automatically once the payment is confirmed.",
+      "benefits": [
+        "Customers cannot switch to a more expensive plan for free",
+        "Only the price difference is charged on upgrade",
+        "Credit carries forward and is visible in the portal"
+      ]
+    },
+    {
+      "version": "2026.12.18",
+      "date": "2026-12-18",
+      "title": "Portal login lockout",
+      "category": "Security",
+      "description": "After five failed login attempts the portal account is locked for 30 minutes. The customer can recover with a reset code; an admin can unlock instantly.",
+      "benefits": [
+        "Protects customer accounts from brute-force attempts",
+        "Clear locked-account message in the portal",
+        "Admin unlock button on the customer detail page"
+      ]
+    },
+    {
+      "version": "2026.12.18",
+      "date": "2026-12-18",
+      "title": "Customer data backups",
+      "category": "Reliability",
+      "description": "Customer accounts, subscriptions, invoices, payments and the credit ledger are backed up daily with seven-day retention. Operators can also trigger a backup or download a JSON export from the admin customer list.",
+      "benefits": [
+        "Customer records survive database incidents",
+        "Manual Backup and Export buttons for on-demand copies",
+        "Automatic seven-day retention keeps storage bounded"
+      ]
+    },
+    {
+      "version": "2026.12.18",
+      "date": "2026-12-18",
+      "title": "Live traffic trend and connection data",
+      "category": "Portal",
+      "description": "The portal dashboard and Bandwidth tab now chart real per-minute download/upload rates from router snapshots, alongside live connection status, data used, sessions and days remaining.",
+      "benefits": [
+        "Customers see actual live throughput instead of static totals",
+        "Traffic trend refreshes every 15 seconds",
+        "Connection status shows online/offline and router link state"
+      ]
+    },
+    {
+      "version": "2026.12.17",
+      "date": "2026-12-17",
+      "title": "Credit-based payments",
+      "category": "Billing",
+      "description": "Payments are credited to the requesting customer. A plan activates only when the balance covers its full price; partial payments stay as credit and overpayments carry forward. M-Pesa STK shows the customer's real account number.",
+      "benefits": [
+        "Ksh 5 of Ksh 20 shows Ksh 15 remaining and does not activate",
+        "Full payment activates and extends validity automatically",
+        "Overpayment is carried to the next renewal"
+      ]
+    },
+    {
+      "version": "2026.12.17",
+      "date": "2026-12-17",
+      "title": "Customer portal admin actions",
+      "category": "Portal",
+      "description": "Admin customer details now offer New Login (fresh portal link, password and PIN), Delete, Unlock Portal and Reset Code actions. The customer login page no longer links to the admin login.",
+      "benefits": [
+        "Customer credentials can be reissued in one click",
+        "Customers cannot navigate to the admin login from their portal",
+        "Common support actions are in one place"
+      ]
+    },
+    {
+      "version": "2026.12.16",
+      "date": "2026-12-16",
+      "title": "Missed STK callback reconciliation",
+      "category": "Reliability",
+      "description": "A background poller asks Safaricom for the status of pending STK sessions and completes payments whose callbacks were lost.",
+      "benefits": [
+        "A paid customer is never left without service because of a lost callback",
+        "Reconciliation runs every two minutes"
+      ]
+    }
+  ]
+}
