@@ -145,10 +145,24 @@ async function applyPayment(customerId, amount, reference = "") {
           ...sub,
           status: "active",
           end_date: newEndDate,
+          plan: plan || sub.plan,
         };
         await provisioning.reconcileSubscription(activeSubscription, { clearWall: true });
       } catch (error) {
         require("../utils/logger").warn("[CustomerPayment] router sync failed", {
+          error: error.message,
+        });
+      }
+      // Re-enable the FreeRADIUS user too. Suspension writes Auth-Type=Reject;
+      // without this the customer authenticates against RADIUS but is always
+      // rejected, even after paying.
+      try {
+        const radiusSync = require("./radiusSync");
+        if (await radiusSync.isRadiusEnabled()) {
+          await radiusSync.reconcileRadiusUser(activeSubscription);
+        }
+      } catch (error) {
+        require("../utils/logger").warn("[CustomerPayment] RADIUS sync failed", {
           error: error.message,
         });
       }
