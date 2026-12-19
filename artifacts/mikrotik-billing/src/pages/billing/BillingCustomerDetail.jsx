@@ -61,6 +61,7 @@ export function BillingCustomerDetail() {
   const [sessions, setSessions] = useState([]);
   const [branches, setBranches] = useState([]);
   const [creditStatus, setCreditStatus] = useState(null);
+  const [resetCode, setResetCode] = useState(null);
 
   useEffect(() => {
     fetchCustomer();
@@ -196,6 +197,19 @@ export function BillingCustomerDetail() {
       toast.error("Failed to generate login", e.response?.data?.error || e.message);
     } finally {
       setGeneratingUrl(false);
+    }
+  };
+
+  // Operator-assisted recovery: generate a reset code and read it back so it
+  // can be given to the customer when no SMS/email provider is configured.
+  const generateResetCode = async () => {
+    try {
+      await axios.post(`${API}/portal/auth/forgot-pin`, { phone: customer.phone });
+      const { data } = await axios.get(`${API}/billing/customers/${id}/reset-code`);
+      setResetCode(data.reset_code);
+      toast.success(data.reset_code ? "Reset code generated" : "Could not retrieve code");
+    } catch (e) {
+      toast.error("Failed to generate reset code", e.response?.data?.error || e.message);
     }
   };
 
@@ -409,6 +423,14 @@ export function BillingCustomerDetail() {
             <span className="hidden sm:inline">{generatingUrl ? "Generating..." : "New Login"}</span>
           </button>
           <button
+            onClick={generateResetCode}
+            title="Generate a reset code to give to the customer"
+            className="bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors"
+          >
+            <Shield className="w-4 h-4" />
+            <span className="hidden sm:inline">Reset Code</span>
+          </button>
+          <button
             onClick={deleteCustomer}
             title="Delete this customer"
             className="bg-red-600/80 hover:bg-red-600 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition-colors"
@@ -433,6 +455,17 @@ export function BillingCustomerDetail() {
           >
             <Shield className="w-4 h-4" /> Unlock Portal
           </button>
+        </div>
+      )}
+
+      {resetCode && (
+        <div className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm text-emerald-300">Portal reset code (valid 30 min)</p>
+            <p className="text-2xl font-bold tracking-widest text-white">{resetCode}</p>
+            <p className="text-xs text-slate-400">Give this to the customer to use with “Forgot PIN?”.</p>
+          </div>
+          <button onClick={() => setResetCode(null)} className="text-slate-400 hover:text-white">✕</button>
         </div>
       )}
 

@@ -629,6 +629,30 @@ router.get("/customers/:id/credit", async (req, res) => {
   }
 });
 
+// Latest portal PIN reset code, for operator-assisted recovery when no SMS
+// provider is configured.
+router.get("/customers/:id/reset-code", async (req, res) => {
+  try {
+    if (!global.dbAvailable || !global.db) {
+      return res.status(503).json({ error: "PostgreSQL storage unavailable" });
+    }
+    const result = await global.db.query(
+      `SELECT pin_reset_code, pin_reset_expires FROM customers WHERE id = $1`,
+      [req.params.id],
+    );
+    const row = result.rows[0] || {};
+    const valid = row.pin_reset_code &&
+      (!row.pin_reset_expires || new Date(row.pin_reset_expires) > new Date());
+    res.json({
+      success: true,
+      reset_code: valid ? row.pin_reset_code : null,
+      expires_at: valid ? row.pin_reset_expires : null,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Unlock a customer portal account locked after repeated failed logins.
 router.post("/customers/:id/unlock-portal", async (req, res) => {
   try {
