@@ -158,6 +158,8 @@ export function CustomerPortal() {
   const [availablePlans, setAvailablePlans] = useState([]);
   const [changingPlan, setChangingPlan] = useState(false);
   const [confirmPlan, setConfirmPlan] = useState(null);
+  const [pendingPlanId, setPendingPlanId] = useState(null);
+  const [pendingAmount, setPendingAmount] = useState(0);
   const [billingInvoices, setBillingInvoices] = useState([]);
   const [billingPayments, setBillingPayments] = useState([]);
   const [usageHistory, setUsageHistory] = useState([]);
@@ -204,6 +206,28 @@ export function CustomerPortal() {
     axios.get(`${API}/public/policy`).then((r) => setPolicySettings(r.data || policySettings)).catch(() => {});
     return () => clearInterval(realtimeTimer);
   }, [customerId]);
+
+  // Once an upgrade payment is confirmed, apply the pending plan change.
+  useEffect(() => {
+    if (!pendingPlanId || pendingAmount <= 0) {return undefined;}
+    let cancelled = false;
+    const check = async () => {
+      try {
+        const { data } = await axios.get(`${API}/portal/${customerId}/credit`);
+        setCreditStatus(data);
+        if (cancelled) {return;}
+        if (Number(data.balance || 0) >= pendingAmount) {
+          const plan = availablePlans.find((p) => p.id === pendingPlanId);
+          if (plan) {await applyPlanChange(plan);}
+        }
+      } catch {
+        // keep waiting for the payment callback
+      }
+    };
+    check();
+    const timer = setInterval(check, 5000);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [pendingPlanId, pendingAmount, availablePlans, customerId]);
 
   // Auto-logout after 2 minutes of inactivity for account security.
   useEffect(() => {
@@ -351,19 +375,41 @@ export function CustomerPortal() {
     }
   };
 
+  const applyPlanChange = async (plan) => {
+    const { data } = await axios.post(`${API}/portal/${customerId}/change-plan`, {
+      plan_id: plan.id,
+    });
+    toast.success(
+      data.charged > 0
+        ? `Upgraded to ${plan.name} (KES ${Number(data.charged).toFixed(2)} charged)`
+        : `Plan changed to ${plan.name}`,
+    );
+    setConfirmPlan(null);
+    setPendingPlanId(null);
+    fetchData();
+    fetchAvailablePlans();
+    fetchSubscriptions();
+    axios.get(`${API}/portal/${customerId}/credit`)
+      .then(({ data }) => setCreditStatus(data))
+      .catch(() => {});
+  };
+
   const handleChangePlan = async () => {
     if (!confirmPlan) {return;}
     setChangingPlan(true);
     try {
-      await axios.post(`${API}/portal/${customerId}/change-plan`, {
-        plan_id: confirmPlan.id,
-      });
-      toast.success(`Plan changed to ${confirmPlan.name}`);
-      setConfirmPlan(null);
-      fetchData();
-      fetchAvailablePlans();
+      await applyPlanChange(confirmPlan);
     } catch (e) {
-      toast.error("Failed to change plan");
+      if (e.response?.status === 402) {
+        setPendingPlanId(confirmPlan.id);
+        setPendingAmount(Number(e.response.data.amount_due) || 0);
+        setPayAmount(String(e.response.data.amount_due));
+        setConfirmPlan(null);
+        setShowPayModal(true);
+        toast.error("Top up required", e.response.data.error);
+      } else {
+        toast.error("Failed to change plan", e.response?.data?.error || e.message);
+      }
     }
     setChangingPlan(false);
   };
@@ -471,7 +517,12 @@ export function CustomerPortal() {
       });
       setShowPayModal(false);
       setPayAmount("");
-      toast.success("Payment initiated", "Check your phone for M-Pesa prompt");
+      toast.success(
+        "Payment initiated",
+        pendingPlanId
+          ? "Check your phone — your plan will upgrade once payment is confirmed"
+          : "Check your phone for M-Pesa prompt",
+      );
       fetchData();
       fetchPaymentHistory();
     } catch (e) {
@@ -829,6 +880,18 @@ export function CustomerPortal() {
                 >
                   Pay now
                 </button>
+              </div>
+            )}
+
+            {pendingPlanId && (
+              <div className="mb-4 rounded-2xl border border-violet-500/25 bg-violet-500/10 p-4 flex items-center gap-3">
+                <Loader2 className="w-5 h-5 text-violet-300 animate-spin" />
+                <div>
+                  <p className="text-violet-200 font-semibold">Upgrade pending payment</p>
+                  <p className="text-xs text-zinc-400">
+                    Your plan will switch automatically once the KES {pendingAmount.toFixed(2)} payment is confirmed.
+                  </p>
+                </div>
               </div>
             )}
 

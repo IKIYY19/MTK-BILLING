@@ -1495,7 +1495,6 @@ router.post("/:customerId/change-plan", async (req, res) => {
       if (!plan) {return res.status(404).json({ error: "Plan not found" });}
       const oldPlanRes = await db.query("SELECT * FROM service_plans WHERE id = $1", [subscription.plan_id]);
       oldPlan = oldPlanRes.rows[0] || null;
-      await db.query("UPDATE subscriptions SET plan_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [plan_id, subscription.id]);
     } else {
       const allSubscriptions = await billingData.listSubscriptions();
       subscription = allSubscriptions.find(s => s.customer_id === customerId && s.status === 'active');
@@ -1504,11 +1503,92 @@ router.post("/:customerId/change-plan", async (req, res) => {
       plan = allPlans.find(p => p.id === plan_id);
       if (!plan) {return res.status(404).json({ error: "Plan not found" });}
       oldPlan = allPlans.find(p => p.id === subscription.plan_id);
-      await billingData.updateSubscription(subscription.id, { plan_id, updated_at: new Date().toISOString() });
     }
 
-    logger.info("Plan changed", { customer_id: customerId, old_plan: oldPlan?.name, new_plan: plan.name });
-    res.json({ success: true, message: `Plan changed to ${plan.name}`, plan_name: plan.name, plan_price: plan.price });
+    const currentPrice = Number(oldPlan?.price || 0);
+    const newPrice = Number(plan.price || 0);
+    const difference = Math.max(0, newPrice - currentPrice);
+
+    // Downgrades and equal-price switches are free. Upgrades must be covered
+    // by the customer's credit balance before the plan is changed.
+    if (difference > 0 && global.dbAvailable) {
+      const creditRes = await db.query(
+        "SELECT balance FROM customer_credits WHERE customer_id = $1",
+        [customerId],
+      );
+      const balance = Number(creditRes.rows[0]?.balance || 0);
+      if (balance < difference) {
+        return res.status(402).json({
+          error: `Top up KES ${difference.toFixed(2)} to upgrade to ${plan.name}`,
+          amount_due: difference,
+          balance,
+          plan_name: plan.name,
+        });
+      }
+
+      const { pool } = require("../db");
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        const locked = await client.query(
+          "SELECT balance FROM customer_credits WHERE customer_id = $1 FOR UPDATE",
+          [customerId],
+        );
+        const lockedBalance = Number(locked.rows[0]?.balance || 0);
+        if (lockedBalance < difference) {
+          await client.query("ROLLBACK");
+          return res.status(402).json({
+            error: `Top up KES ${difference.toFixed(2)} to upgrade to ${plan.name}`,
+            amount_due: difference,
+            balance: lockedBalance,
+            plan_name: plan.name,
+          });
+        }
+        const remaining = lockedBalance - difference;
+        await client.query(
+          "UPDATE customer_credits SET balance = $1, updated_at = CURRENT_TIMESTAMP WHERE customer_id = $2",
+          [remaining, customerId],
+        );
+        await client.query(
+          `INSERT INTO customer_credit_transactions
+             (id, customer_id, type, amount, balance_after, reference)
+           VALUES ($1, $2, 'debit', $3, $4, $5)`,
+          [uuidv4(), customerId, difference, remaining, `Upgrade to ${plan.name}`],
+        );
+        await client.query(
+          "UPDATE subscriptions SET plan_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2",
+          [plan_id, subscription.id],
+        );
+        await client.query("COMMIT");
+      } catch (err) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+    } else {
+      if (global.dbAvailable) {
+        await db.query("UPDATE subscriptions SET plan_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [plan_id, subscription.id]);
+      } else {
+        await billingData.updateSubscription(subscription.id, { plan_id, updated_at: new Date().toISOString() });
+      }
+    }
+
+    try {
+      const expanded = await billingData.getSubscriptionById(subscription.id);
+      if (expanded) {await mikrotikProvisioning.reconcileSubscription(expanded);}
+    } catch (e) {
+      logger.warn("Plan change router sync failed", { error: e.message });
+    }
+
+    logger.info("Plan changed", { customer_id: customerId, old_plan: oldPlan?.name, new_plan: plan.name, charged: difference });
+    res.json({
+      success: true,
+      message: `Plan changed to ${plan.name}`,
+      plan_name: plan.name,
+      plan_price: plan.price,
+      charged: difference,
+    });
   } catch (e) {
     console.error("Change plan error:", e);
     res.status(500).json({ error: e.message });
