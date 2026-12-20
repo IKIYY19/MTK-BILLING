@@ -3,7 +3,7 @@ import axios from "axios";
 import {
   Router, Copy, Check, Key, Terminal, Loader2, Shield, AlertCircle,
   Link2, Plug, Wifi, WifiOff, Activity, Server, Trash2, X,
-  Globe, RefreshCw, Lock, Download
+  Globe, RefreshCw, Lock, Download, Power
 } from "lucide-react";
 import { useToastStore } from "../stores/toastStore";
 import { getToken } from "../lib/auth";
@@ -86,6 +86,7 @@ export default function RoutersPage() {
   const [mgmtPort, setMgmtPort] = useState("8728");
   const [showCredentials, setShowCredentials] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [routerAction, setRouterAction] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState(null);
   const [lastError, setLastError] = useState(null);
   const [watchAttempts, setWatchAttempts] = useState(0);
@@ -287,6 +288,29 @@ export default function RoutersPage() {
     } catch (e) {
       toast.error(e.response?.data?.error || "Delete failed");
     } finally { setDeleting(null); }
+  };
+
+  const restartPppoe = async (router) => {
+    if (!confirm(`Disconnect all PPPoE sessions on "${router.name}"? Customers will redial automatically.`)) { return; }
+    setRouterAction(router.id);
+    try {
+      const { data } = await axios.post(`${API}/mikrotik/${router.id}/restart-pppoe`);
+      toast.success(data?.message || "PPPoE sessions restarted");
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Restart failed");
+    } finally { setRouterAction(null); }
+  };
+
+  const rebootRouter = async (router) => {
+    if (!confirm(`Reboot "${router.name}" now? All customers will go offline until it comes back.`)) { return; }
+    setRouterAction(router.id);
+    try {
+      await axios.post(`${API}/mikrotik/${router.id}/reboot`);
+      toast.success("Reboot command sent");
+    } catch (e) {
+      // The API connection drops during reboot; treat that as success.
+      toast.success("Reboot command sent");
+    } finally { setRouterAction(null); }
   };
 
   const openPortModal = async (router, silent = false) => {
@@ -844,6 +868,26 @@ export default function RoutersPage() {
                           >
                             <Plug className="w-4 h-4" />
                           </button>
+                          {isManaged && (
+                            <>
+                              <button
+                                onClick={() => restartPppoe(r)}
+                                disabled={routerAction === r.id}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors"
+                                title="Restart PPPoE (disconnect sessions so they redial)"
+                              >
+                                {routerAction === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+                              </button>
+                              <button
+                                onClick={() => rebootRouter(r)}
+                                disabled={routerAction === r.id}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                                title="Reboot router"
+                              >
+                                <Power className="w-4 h-4" />
+                              </button>
+                            </>
+                          )}
                           <button
                             onClick={() => deleteRouter(r.id, r.name)}
                             disabled={deleting === r.id}

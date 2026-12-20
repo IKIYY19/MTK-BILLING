@@ -624,6 +624,69 @@ router.post('/:id/pppoe-server', requireRole(ROLES.ADMIN), async (req, res) => {
   }
 });
 
+// Reboot the router. RouterOS drops the API connection as it goes down, so a
+// connection error here is expected and treated as success.
+router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    try {
+      await manager.executeCommand(req.params.id, '/system/reboot', {});
+    } catch (error) {
+      if (!/closed|terminated|socket|econn|reset|timeout/i.test(error.message)) {
+        throw error;
+      }
+    }
+    res.json({ success: true, message: 'Router is rebooting' });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+// Restart PPPoE access by dropping all active sessions. CPEs set to
+// always-on will redial automatically with their current profile/plan.
+router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    const active = await manager.print(req.params.id, '/ppp/active', '.id,name');
+    let kicked = 0;
+    for (const session of active) {
+      try {
+        await manager.executeCommand(req.params.id, '/ppp/active/remove', {
+          numbers: session['.id'] || session.name,
+        });
+        kicked += 1;
+      } catch (error) {
+        // Ignore sessions that disconnected between listing and removal.
+      }
+    }
+    res.json({
+      success: true,
+      kicked,
+      message: `${kicked} session(s) disconnected. Always-on CPEs will redial.`,
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+// Disconnect one customer's PPPoE session so it redials with fresh settings.
+router.post('/:id/session/:username/disconnect', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const manager = require('../services/routerConnectionManager');
+    const active = await manager.print(req.params.id, '/ppp/active', '.id,name');
+    const session = active.find((s) => s.name === req.params.username);
+    if (!session) {
+      return res.status(404).json({ error: 'No active session for this user' });
+    }
+    await manager.executeCommand(req.params.id, '/ppp/active/remove', {
+      numbers: session['.id'] || session.name,
+    });
+    res.json({ success: true, message: `${req.params.username} disconnected` });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Fetch PPP secrets from MikroTik
 router.get('/:id/ppp-secrets', async (req, res) => {
   try {

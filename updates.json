@@ -27,6 +27,18 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "MikroTik reboot and PPPoE restart controls",
+      "category": "Network",
+      "description": "Admin router controls now include Reboot Router and Restart PPPoE (disconnect all sessions so customers redial), each with a confirmation prompt.",
+      "benefits": [
+        "Reboot or restart PPPoE access from the billing UI",
+        "Customers redial automatically with their current plan after a PPPoE restart",
+        "Confirmation prompts prevent accidental disruption"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",
