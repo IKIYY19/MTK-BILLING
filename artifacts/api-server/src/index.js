@@ -1008,6 +1008,13 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start customer data backup scheduler", { error: e.message });
       }
+      // Repair RADIUS users left disabled on active subscriptions
+      try {
+        require("./cron/radiusSelfHeal").startCron();
+        logger.info("RADIUS self-heal scheduler started");
+      } catch (e) {
+        logger.warn("Could not start RADIUS self-heal scheduler", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {
