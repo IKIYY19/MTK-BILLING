@@ -3,7 +3,7 @@ import axios from "axios";
 import {
   Router, Copy, Check, Key, Terminal, Loader2, Shield, AlertCircle,
   Link2, Plug, Wifi, WifiOff, Activity, Server, Trash2, X,
-  Globe, RefreshCw, Lock, Download, Power
+  Globe, RefreshCw, Lock, Download, Power, Users, FileText
 } from "lucide-react";
 import { useToastStore } from "../stores/toastStore";
 import { getToken } from "../lib/auth";
@@ -87,6 +87,8 @@ export default function RoutersPage() {
   const [showCredentials, setShowCredentials] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [routerAction, setRouterAction] = useState(null);
+  const [routerTools, setRouterTools] = useState(null);
+  const [toolsLoading, setToolsLoading] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState(null);
   const [lastError, setLastError] = useState(null);
   const [watchAttempts, setWatchAttempts] = useState(0);
@@ -288,6 +290,46 @@ export default function RoutersPage() {
     } catch (e) {
       toast.error(e.response?.data?.error || "Delete failed");
     } finally { setDeleting(null); }
+  };
+
+  const fetchRouterLogs = async (router) => {
+    setToolsLoading(true);
+    try {
+      const { data } = await axios.get(`${API}/mikrotik/${router.id}/logs?limit=200`);
+      setRouterTools((prev) => prev ? { ...prev, data: data?.logs || [] } : prev);
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Could not read router logs");
+    } finally { setToolsLoading(false); }
+  };
+
+  const openRouterLogs = async (router) => {
+    setRouterTools({ router, type: "logs", data: [] });
+    await fetchRouterLogs(router);
+  };
+
+  const fetchSessions = async (router) => {
+    setToolsLoading(true);
+    try {
+      const { data } = await axios.get(`${API}/mikrotik/${router.id}/sessions`);
+      setRouterTools((prev) => prev ? { ...prev, data: data?.sessions || [] } : prev);
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Could not read sessions");
+    } finally { setToolsLoading(false); }
+  };
+
+  const openSessions = async (router) => {
+    setRouterTools({ router, type: "sessions", data: [] });
+    await fetchSessions(router);
+  };
+
+  const disconnectSession = async (router, username) => {
+    try {
+      await axios.post(`${API}/mikrotik/${router.id}/session/${encodeURIComponent(username)}/disconnect`);
+      toast.success(`${username} disconnected`);
+      await fetchSessions(router);
+    } catch (e) {
+      toast.error(e.response?.data?.error || "Disconnect failed");
+    }
   };
 
   const restartPppoe = async (router) => {
@@ -885,6 +927,20 @@ export default function RoutersPage() {
                                 title="Reboot router"
                               >
                                 <Power className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => openSessions(r)}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-violet-400 hover:bg-violet-500/10 transition-colors"
+                                title="View live PPPoE sessions"
+                              >
+                                <Users className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => openRouterLogs(r)}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-sky-400 hover:bg-sky-500/10 transition-colors"
+                                title="View router logs"
+                              >
+                                <FileText className="w-4 h-4" />
                               </button>
                             </>
                           )}
@@ -1502,6 +1558,84 @@ export default function RoutersPage() {
                     </table>
                   </div>
                 </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Router tools: logs + live sessions */}
+      {routerTools && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setRouterTools(null)}>
+          <div className="bg-zinc-900 border border-zinc-700/50 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 border-b border-zinc-800 flex items-center justify-between shrink-0">
+              <div>
+                <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                  {routerTools.type === "logs"
+                    ? <><FileText className="w-4 h-4 text-sky-400" /> Router logs — {routerTools.router?.name}</>
+                    : <><Users className="w-4 h-4 text-violet-400" /> Live sessions — {routerTools.router?.name}</>}
+                </h3>
+                <p className="text-xs text-zinc-500 mt-0.5">Read directly from the router API</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => routerTools.type === "logs" ? fetchRouterLogs(routerTools.router) : fetchSessions(routerTools.router)}
+                  className="p-1.5 rounded-lg text-zinc-500 hover:text-white"
+                  title="Refresh"
+                >
+                  <RefreshCw className={`w-4 h-4 ${toolsLoading ? "animate-spin" : ""}`} />
+                </button>
+                <button onClick={() => setRouterTools(null)} className="text-zinc-400 hover:text-white"><X className="w-5 h-5" /></button>
+              </div>
+            </div>
+            <div className="p-4 overflow-auto flex-1">
+              {toolsLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-zinc-400 text-sm">
+                  <Loader2 className="w-4 h-4 animate-spin" /> Loading…
+                </div>
+              ) : routerTools.type === "logs" ? (
+                <div className="space-y-1 font-mono text-xs">
+                  {(routerTools.data || []).length === 0 && <p className="text-zinc-500">No log entries.</p>}
+                  {routerTools.data.map((entry, i) => (
+                    <div key={entry['.id'] || i} className="flex gap-3 py-1 border-b border-zinc-800/40">
+                      <span className="text-zinc-600 shrink-0 w-36">{entry.time}</span>
+                      <span className={`shrink-0 w-24 ${/error|failed|timeout/i.test(entry.message || "") ? "text-red-400" : "text-emerald-500"}`}>
+                        {entry.topics}
+                      </span>
+                      <span className="text-zinc-300 break-all">{entry.message}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
+                      <th className="py-2">User</th><th>IP</th><th>MAC</th><th>Uptime</th><th>Profile</th><th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(routerTools.data || []).length === 0 && (
+                      <tr><td colSpan="6" className="py-6 text-center text-zinc-500">No active PPPoE sessions.</td></tr>
+                    )}
+                    {routerTools.data.map((s) => (
+                      <tr key={s['.id'] || s.name} className="border-b border-zinc-800/50 text-zinc-300">
+                        <td className="py-2 font-medium text-white">{s.name}</td>
+                        <td className="font-mono text-xs">{s.address || "—"}</td>
+                        <td className="font-mono text-xs text-zinc-500">{s['caller-id'] || "—"}</td>
+                        <td className="text-xs">{s.uptime || "—"}</td>
+                        <td className="text-xs text-zinc-400">{s.profile || "—"}</td>
+                        <td>
+                          <button
+                            onClick={() => disconnectSession(routerTools.router, s.name)}
+                            className="px-2 py-1 rounded text-xs bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                          >
+                            Disconnect
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               )}
             </div>
           </div>

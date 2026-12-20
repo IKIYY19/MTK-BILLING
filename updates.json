@@ -62,6 +62,18 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Router log viewer, live sessions and RADIUS status",
+      "category": "Network",
+      "description": "Admin router pages can now read live logs and PPPoE sessions with per-session disconnect. Customer details show the RADIUS account state with a one-click repair button.",
+      "benefits": [
+        "Troubleshoot authentication and disconnects from the admin UI",
+        "See and disconnect live customer sessions without SSH",
+        "A disabled RADIUS user is visible and fixable in one click"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

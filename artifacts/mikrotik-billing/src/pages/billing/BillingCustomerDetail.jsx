@@ -65,12 +65,17 @@ export function BillingCustomerDetail() {
   const [creditStatus, setCreditStatus] = useState(null);
   const [resetCode, setResetCode] = useState(null);
   const [applyingNow, setApplyingNow] = useState(null);
+  const [radiusStatus, setRadiusStatus] = useState(null);
+  const [fixingRadius, setFixingRadius] = useState(false);
 
   useEffect(() => {
     fetchCustomer();
     axios.get(`${API}/billing/customers/${id}/credit`)
       .then(({ data }) => setCreditStatus(data))
       .catch(() => setCreditStatus(null));
+    axios.get(`${API}/billing/customers/${id}/radius-status`)
+      .then(({ data }) => setRadiusStatus(data))
+      .catch(() => setRadiusStatus(null));
   }, [id]);
 
   useEffect(() => {
@@ -201,6 +206,18 @@ export function BillingCustomerDetail() {
     } finally {
       setGeneratingUrl(false);
     }
+  };
+
+  const fixRadius = async () => {
+    setFixingRadius(true);
+    try {
+      const { data } = await axios.post(`${API}/billing/customers/${id}/radius-fix`);
+      toast.success(data?.message || "RADIUS account repaired");
+      const { data: status } = await axios.get(`${API}/billing/customers/${id}/radius-status`);
+      setRadiusStatus(status);
+    } catch (e) {
+      toast.error("RADIUS fix failed", e.response?.data?.error || e.message);
+    } finally { setFixingRadius(false); }
   };
 
   const applyNow = async (sub) => {
@@ -485,6 +502,33 @@ export function BillingCustomerDetail() {
             <p className="text-xs text-slate-400">Give this to the customer to use with “Forgot PIN?”.</p>
           </div>
           <button onClick={() => setResetCode(null)} className="text-slate-400 hover:text-white">✕</button>
+        </div>
+      )}
+
+      {/* RADIUS account state */}
+      {radiusStatus?.username && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-700/50 bg-zinc-800/30 p-4">
+          <div className="flex items-center gap-3">
+            <Shield className={`w-5 h-5 ${radiusStatus.enabled ? "text-emerald-400" : "text-red-400"}`} />
+            <div>
+              <p className="text-sm font-medium text-white">
+                RADIUS: {radiusStatus.enabled ? "Enabled" : "Disabled (Auth-Type Reject)"}
+              </p>
+              <p className="text-xs text-slate-400 font-mono">
+                {radiusStatus.username} · {radiusStatus.rate_limit || "no rate limit"}
+              </p>
+            </div>
+          </div>
+          {!radiusStatus.enabled && (
+            <button
+              onClick={fixRadius}
+              disabled={fixingRadius}
+              className="bg-red-600 hover:bg-red-500 text-white px-4 py-2 rounded-lg flex items-center gap-2 text-sm"
+            >
+              {fixingRadius ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+              Fix RADIUS
+            </button>
+          )}
         </div>
       )}
 

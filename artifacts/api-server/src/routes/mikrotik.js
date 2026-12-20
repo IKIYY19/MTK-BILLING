@@ -760,6 +760,36 @@ router.post('/:id/session/:username/disconnect', requireRole(ROLES.ADMIN), async
   }
 });
 
+// Live router log viewer (newest first).
+router.get('/:id/logs', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const manager = require('../services/routerConnectionManager');
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit) || 100));
+    const rows = await manager.executeCommandSafe(
+      connectionId, '/log/print', { '.proplist': '.id,time,topics,message' }, [],
+    );
+    res.json({ logs: rows.slice(-limit).reverse() });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+// Live PPPoE sessions with disconnect support.
+router.get('/:id/sessions', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const manager = require('../services/routerConnectionManager');
+    const rows = await manager.executeCommandSafe(
+      connectionId, '/ppp/active/print',
+      { '.proplist': '.id,name,service,address,uptime,caller-id,profile' }, [],
+    );
+    res.json({ sessions: rows });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Fetch PPP secrets from MikroTik
 router.get('/:id/ppp-secrets', async (req, res) => {
   try {

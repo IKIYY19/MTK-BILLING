@@ -653,6 +653,57 @@ router.get("/customers/:id/reset-code", async (req, res) => {
   }
 });
 
+// RADIUS account state for operator troubleshooting.
+router.get("/customers/:id/radius-status", async (req, res) => {
+  try {
+    if (!global.dbAvailable || !global.db) {
+      return res.status(503).json({ error: "PostgreSQL storage unavailable" });
+    }
+    const customer = await billing.getCustomerById(req.params.id);
+    if (!customer) {return res.status(404).json({ error: "Customer not found" });}
+    const username = customer.pppoe_username || null;
+    if (!username) {return res.json({ username: null, enabled: null, reason: "No PPPoE username" });}
+    const checks = await global.db.query(
+      "SELECT attribute, value FROM radcheck WHERE username = $1",
+      [username],
+    );
+    const replies = await global.db.query(
+      "SELECT attribute, value FROM radreply WHERE username = $1",
+      [username],
+    );
+    const rejected = checks.rows.some(
+      (r) => r.attribute === "Auth-Type" && r.value === "Reject",
+    );
+    res.json({
+      username,
+      enabled: !rejected,
+      password: checks.rows.find((r) => r.attribute === "Cleartext-Password")?.value || null,
+      rate_limit: replies.rows.find((r) => r.attribute === "Mikrotik-Rate-Limit")?.value || null,
+      attributes: checks.rows,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Repair a disabled/missing RADIUS user for an active subscription.
+router.post("/customers/:id/radius-fix", async (req, res) => {
+  try {
+    const subRes = await global.db.query(
+      "SELECT * FROM subscriptions WHERE customer_id = $1 ORDER BY updated_at DESC LIMIT 1",
+      [req.params.id],
+    );
+    const sub = subRes.rows[0];
+    if (!sub) {return res.status(404).json({ error: "Subscription not found" });}
+    const expanded = await billing.getSubscriptionById(sub.id);
+    if (!expanded) {return res.status(404).json({ error: "Subscription not found" });}
+    await require("../services/radiusSync").reconcileRadiusUser(expanded);
+    res.json({ success: true, message: "RADIUS account repaired" });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Unlock a customer portal account locked after repeated failed logins.
 router.post("/customers/:id/unlock-portal", async (req, res) => {
   try {
