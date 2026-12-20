@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # External watchdog. Run from the VPS crontab (not inside the app) so alerts
 # still work when the app itself is down.
-#   */5 * * * * cd /opt/MTK-BILLING && bash scripts/watchdog.sh >> /var/log/watchdog.log 2>&1
+#   * * * * * cd /opt/MTK-BILLING && bash scripts/watchdog.sh >> /var/log/watchdog.log 2>&1
 set -uo pipefail
 
 if [ -f .env ]; then

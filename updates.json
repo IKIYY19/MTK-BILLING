@@ -39,6 +39,18 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Immediate alerts for router actions",
+      "category": "Notifications",
+      "description": "Reboot and PPPoE restart now send an immediate Telegram confirmation, followed by a verification message when the router or sessions return. The watchdog also checks every 30 seconds so brief outages are no longer missed.",
+      "benefits": [
+        "You get a confirmation the moment a reboot or PPPoE restart is triggered",
+        "A follow-up tells you whether the router and customers came back",
+        "Short reboots are detected instead of being missed between checks"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

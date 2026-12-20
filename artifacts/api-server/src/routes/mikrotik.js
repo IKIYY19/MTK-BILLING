@@ -629,6 +629,9 @@ router.post('/:id/pppoe-server', requireRole(ROLES.ADMIN), async (req, res) => {
 router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
+    const telegram = require('../services/telegramDirect');
+    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [req.params.id]);
+    const name = nameRes.rows[0]?.name || req.params.id;
     try {
       await manager.executeCommand(req.params.id, '/system/reboot', {});
     } catch (error) {
@@ -636,6 +639,15 @@ router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
         throw error;
       }
     }
+    await telegram.notify(`🔄 Router "${name}" reboot initiated by ${req.user?.email || 'admin'}. It will be offline briefly.`);
+    setTimeout(async () => {
+      try {
+        await manager.executeCommand(req.params.id, '/system/identity/print', {});
+        await telegram.notify(`✅ Router "${name}" is back online after reboot.`);
+      } catch {
+        await telegram.notify(`⚠️ Router "${name}" has not responded 90s after reboot.`);
+      }
+    }, 90000).unref?.();
     res.json({ success: true, message: 'Router is rebooting' });
   } catch (error) {
     res.status(502).json({ error: error.message });
@@ -647,6 +659,9 @@ router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
 router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
+    const telegram = require('../services/telegramDirect');
+    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [req.params.id]);
+    const name = nameRes.rows[0]?.name || req.params.id;
     const active = await manager.print(req.params.id, '/ppp/active', '.id,name');
     let kicked = 0;
     for (const session of active) {
@@ -659,10 +674,25 @@ router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => 
         // Ignore sessions that disconnected between listing and removal.
       }
     }
+    await telegram.notify(
+      `🔄 PPPoE restarted on "${name}": ${kicked} session(s) disconnected by ${req.user?.email || 'admin'}. Waiting for redial.`,
+    );
+    setTimeout(async () => {
+      try {
+        const after = await manager.print(req.params.id, '/ppp/active', '.id,name');
+        if (after.length > 0) {
+          await telegram.notify(`✅ PPPoE sessions are back on "${name}" (${after.length} active).`);
+        } else {
+          await telegram.notify(`⚠️ No PPPoE sessions on "${name}" 4 minutes after restart — check the CPE.`);
+        }
+      } catch {
+        await telegram.notify(`⚠️ Could not verify PPPoE sessions on "${name}" after restart.`);
+      }
+    }, 240000).unref?.();
     res.json({
       success: true,
       kicked,
-      message: `${kicked} session(s) disconnected. Always-on CPEs will redial.`,
+      message: `${kicked} session(s) disconnected. Alerts have been sent.`,
     });
   } catch (error) {
     res.status(502).json({ error: error.message });

@@ -27,7 +27,7 @@ services:
       ROUTER_IP: ${ROUTER_IP:-}
     volumes:
       - ./scripts/watchdog.sh:/watchdog.sh:ro
-    command: sh -c "apk add --no-cache curl iputils >/dev/null 2>&1; while true; do sh /watchdog.sh; sleep 300; done"
+    command: sh -c "apk add --no-cache curl iputils >/dev/null 2>&1; while true; do sh /watchdog.sh; sleep 30; done"
     restart: unless-stopped
 
   radius:
