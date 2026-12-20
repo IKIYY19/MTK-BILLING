@@ -699,6 +699,30 @@ router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => 
   }
 });
 
+// Apply the customer's current plan/profile/credit to the live session in
+// place — no disconnect, no waiting for the CPE to redial.
+router.post('/:id/apply-now/:username', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const subRes = await db.query(
+      "SELECT * FROM subscriptions WHERE pppoe_username = $1 ORDER BY updated_at DESC LIMIT 1",
+      [req.params.username],
+    );
+    const sub = subRes.rows[0];
+    if (!sub) {return res.status(404).json({ error: 'Subscription not found' });}
+    const expanded = await billing.getSubscriptionById(sub.id);
+    if (!expanded) {return res.status(404).json({ error: 'Subscription not found' });}
+    const provisioning = require('../services/mikrotikProvisioning');
+    await provisioning.reconcileSubscription(expanded, { clearWall: true });
+    const radiusSync = require('../services/radiusSync');
+    if (await radiusSync.isRadiusEnabled()) {
+      await radiusSync.reconcileRadiusUser(expanded).catch(() => {});
+    }
+    res.json({ success: true, message: 'Applied to the live session instantly' });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Disconnect one customer's PPPoE session so it redials with fresh settings.
 router.post('/:id/session/:username/disconnect', requireRole(ROLES.ADMIN), async (req, res) => {
   try {

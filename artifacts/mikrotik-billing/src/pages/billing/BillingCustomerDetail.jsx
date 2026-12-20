@@ -24,6 +24,8 @@ import {
   Download,
   Trash2,
   KeyRound,
+  Zap,
+  Loader2,
 } from "lucide-react";
 import { useToast } from "../../hooks/useToast";
 import { MpesaStkModal } from "../../components/MpesaStkModal";
@@ -62,6 +64,7 @@ export function BillingCustomerDetail() {
   const [branches, setBranches] = useState([]);
   const [creditStatus, setCreditStatus] = useState(null);
   const [resetCode, setResetCode] = useState(null);
+  const [applyingNow, setApplyingNow] = useState(null);
 
   useEffect(() => {
     fetchCustomer();
@@ -198,6 +201,22 @@ export function BillingCustomerDetail() {
     } finally {
       setGeneratingUrl(false);
     }
+  };
+
+  const applyNow = async (sub) => {
+    if (!sub.mikrotik_connection_id || !sub.pppoe_username) {
+      toast.error("This subscription has no linked router/PPPoE user");
+      return;
+    }
+    setApplyingNow(sub.id);
+    try {
+      const { data } = await axios.post(
+        `${API}/mikrotik/${sub.mikrotik_connection_id}/apply-now/${encodeURIComponent(sub.pppoe_username)}`,
+      );
+      toast.success(data?.message || "Applied instantly");
+    } catch (e) {
+      toast.error("Apply failed", e.response?.data?.error || e.message);
+    } finally { setApplyingNow(null); }
   };
 
   // Operator-assisted recovery: generate a reset code and read it back so it
@@ -702,6 +721,21 @@ export function BillingCustomerDetail() {
                         <Shield className="w-3 h-3" />
                         RADIUS
                       </span>
+                      {sub.pppoe_username && sub.mikrotik_connection_id && (
+                        <button
+                          onClick={() => applyNow(sub)}
+                          disabled={applyingNow === sub.id}
+                          title="Apply the current plan/access to the live session instantly (no redial)"
+                          className="ml-auto flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-600/20 text-cyan-300 hover:bg-cyan-600/30 text-xs"
+                        >
+                          {applyingNow === sub.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Zap className="w-3 h-3" />
+                          )}
+                          Apply Now
+                        </button>
+                      )}
                     </div>
                     {sub.last_sync_error && (
                       <div className="flex items-start gap-1 mt-1 text-xs text-amber-300">

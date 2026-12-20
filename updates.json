@@ -51,6 +51,17 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Instant Apply on customer sessions",
+      "category": "Network",
+      "description": "An Apply Now button on the customer detail page pushes the current plan, access and payment-wall state to the live PPPoE session without disconnecting it, so there is no wait for the CPE to redial.",
+      "benefits": [
+        "Plan and payment changes take effect on the live connection immediately",
+        "No redial delay from the customer's router"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",
