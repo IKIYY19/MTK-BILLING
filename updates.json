@@ -1,8 +1,20 @@
 {
   "product": "Giraffe Networks Billing",
-  "current_version": "2026.12.19",
-  "updated_at": "2026-12-19T06:00:00.000Z",
+  "current_version": "2026.12.20",
+  "updated_at": "2026-12-20T06:00:00.000Z",
   "entries": [
+    {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Plan changes keep RADIUS in sync, self-healing and VPS installer",
+      "category": "Reliability",
+      "description": "Plan upgrades now update the FreeRADIUS user as well as the router, so the next login gets the correct speed. A background watchdog repairs any active account left disabled in RADIUS, and a one-command VPS installer with automatic HTTPS is included.",
+      "benefits": [
+        "Speed changes after an upgrade apply to the next PPPoE login",
+        "Disabled RADIUS users are restored automatically within five minutes",
+        "A fresh VPS can be deployed from a single bootstrap script"
+      ]
+    },
     {
       "version": "2026.12.19",
       "date": "2026-12-19",

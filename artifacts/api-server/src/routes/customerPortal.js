@@ -1576,9 +1576,16 @@ router.post("/:customerId/change-plan", async (req, res) => {
 
     try {
       const expanded = await billingData.getSubscriptionById(subscription.id);
-      if (expanded) {await mikrotikProvisioning.reconcileSubscription(expanded);}
+      if (expanded) {
+        await mikrotikProvisioning.reconcileSubscription(expanded);
+        // Keep FreeRADIUS in step with the new plan so the next login gets
+        // the correct rate limit and group.
+        if (await radiusSync.isRadiusEnabled()) {
+          await radiusSync.reconcileRadiusUser(expanded);
+        }
+      }
     } catch (e) {
-      logger.warn("Plan change router sync failed", { error: e.message });
+      logger.warn("Plan change sync failed", { error: e.message });
     }
 
     logger.info("Plan changed", { customer_id: customerId, old_plan: oldPlan?.name, new_plan: plan.name, charged: difference });
