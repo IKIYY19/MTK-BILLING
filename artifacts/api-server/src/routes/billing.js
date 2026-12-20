@@ -661,7 +661,11 @@ router.get("/customers/:id/radius-status", async (req, res) => {
     }
     const customer = await billing.getCustomerById(req.params.id);
     if (!customer) {return res.status(404).json({ error: "Customer not found" });}
-    const username = customer.pppoe_username || null;
+    const subRes = await global.db.query(
+      "SELECT pppoe_username FROM subscriptions WHERE customer_id = $1 ORDER BY updated_at DESC LIMIT 1",
+      [req.params.id],
+    );
+    const username = subRes.rows[0]?.pppoe_username || null;
     if (!username) {return res.json({ username: null, enabled: null, reason: "No PPPoE username" });}
     const checks = await global.db.query(
       "SELECT attribute, value FROM radcheck WHERE username = $1",

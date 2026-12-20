@@ -780,10 +780,9 @@ router.get('/:id/sessions', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const connectionId = await resolveConnectionId(req.params.id);
     const manager = require('../services/routerConnectionManager');
-    const rows = await manager.executeCommandSafe(
-      connectionId, '/ppp/active/print',
-      { '.proplist': '.id,name,service,address,uptime,caller-id,profile' }, [],
-    );
+    const rows = await manager.print(
+      connectionId, '/ppp/active', '.id,name,address,uptime,caller-id',
+    ).catch(() => []);
     res.json({ sessions: rows });
   } catch (error) {
     res.status(502).json({ error: error.message });
