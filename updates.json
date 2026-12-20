@@ -16,6 +16,17 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Independent watchdog and faster backup listing",
+      "category": "Reliability",
+      "description": "An independent watchdog container now checks the billing URL and router from outside the app, so alerts still work when the app is down. The backup list no longer returns full backup contents, which was causing timeouts.",
+      "benefits": [
+        "App and router outages are reported even when the app container is down",
+        "Backup history loads quickly instead of timing out"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

@@ -242,14 +242,18 @@ async function getBackups(scheduleId, limit = 50) {
   const db = getDb();
   if (db) {
     let result;
+    // Metadata only — config_content can be hundreds of KB per row and made
+    // the list endpoint time out. Restore fetches content by id separately.
     if (scheduleId) {
       result = await db.query(
-        "SELECT * FROM backups WHERE schedule_id = $1 ORDER BY created_at DESC LIMIT $2",
+        `SELECT id, schedule_id, device_name, ip_address, file_size, status, error, created_at
+         FROM backups WHERE schedule_id = $1 ORDER BY created_at DESC LIMIT $2`,
         [scheduleId, limit],
       );
     } else {
       result = await db.query(
-        "SELECT * FROM backups ORDER BY created_at DESC LIMIT $1",
+        `SELECT id, schedule_id, device_name, ip_address, file_size, status, error, created_at
+         FROM backups ORDER BY created_at DESC LIMIT $1`,
         [limit],
       );
     }
