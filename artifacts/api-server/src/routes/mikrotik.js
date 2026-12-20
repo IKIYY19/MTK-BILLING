@@ -6,6 +6,22 @@ const billing = require('../services/billingData');
 const { encrypt, decrypt } = require('../utils/encryption');
 const { requirePermission, requireRole, ROLES } = require('../middleware/auth');
 
+// The admin Router page uses routers.id, while these endpoints operate on
+// mikrotik_connections.id. Resolve either form to the connection id.
+async function resolveConnectionId(id) {
+  try {
+    const direct = await db.query('SELECT id FROM mikrotik_connections WHERE id = $1', [id]);
+    if (direct.rows.length) {return id;}
+    const linked = await db.query(
+      'SELECT linked_mikrotik_connection_id FROM routers WHERE id = $1',
+      [id],
+    );
+    return linked.rows[0]?.linked_mikrotik_connection_id || id;
+  } catch {
+    return id;
+  }
+}
+
 function toSafeConnection(connection) {
   if (!connection) {return null;}
   return {
@@ -630,10 +646,11 @@ router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
     const telegram = require('../services/telegramDirect');
-    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [req.params.id]);
-    const name = nameRes.rows[0]?.name || req.params.id;
+    const connectionId = await resolveConnectionId(req.params.id);
+    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [connectionId]);
+    const name = nameRes.rows[0]?.name || connectionId;
     try {
-      await manager.executeCommand(req.params.id, '/system/reboot', {});
+      await manager.executeCommand(connectionId, '/system/reboot', {});
     } catch (error) {
       if (!/closed|terminated|socket|econn|reset|timeout/i.test(error.message)) {
         throw error;
@@ -642,7 +659,7 @@ router.post('/:id/reboot', requireRole(ROLES.ADMIN), async (req, res) => {
     await telegram.notify(`🔄 Router "${name}" reboot initiated by ${req.user?.email || 'admin'}. It will be offline briefly.`);
     setTimeout(async () => {
       try {
-        await manager.executeCommand(req.params.id, '/system/identity/print', {});
+        await manager.executeCommand(connectionId, '/system/identity/print', {});
         await telegram.notify(`✅ Router "${name}" is back online after reboot.`);
       } catch {
         await telegram.notify(`⚠️ Router "${name}" has not responded 90s after reboot.`);
@@ -660,13 +677,14 @@ router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => 
   try {
     const manager = require('../services/routerConnectionManager');
     const telegram = require('../services/telegramDirect');
-    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [req.params.id]);
-    const name = nameRes.rows[0]?.name || req.params.id;
-    const active = await manager.print(req.params.id, '/ppp/active', '.id,name');
+    const connectionId = await resolveConnectionId(req.params.id);
+    const nameRes = await db.query('SELECT name FROM mikrotik_connections WHERE id = $1', [connectionId]);
+    const name = nameRes.rows[0]?.name || connectionId;
+    const active = await manager.print(connectionId, '/ppp/active', '.id,name');
     let kicked = 0;
     for (const session of active) {
       try {
-        await manager.executeCommand(req.params.id, '/ppp/active/remove', {
+        await manager.executeCommand(connectionId, '/ppp/active/remove', {
           numbers: session['.id'] || session.name,
         });
         kicked += 1;
@@ -679,7 +697,7 @@ router.post('/:id/restart-pppoe', requireRole(ROLES.ADMIN), async (req, res) => 
     );
     setTimeout(async () => {
       try {
-        const after = await manager.print(req.params.id, '/ppp/active', '.id,name');
+        const after = await manager.print(connectionId, '/ppp/active', '.id,name');
         if (after.length > 0) {
           await telegram.notify(`✅ PPPoE sessions are back on "${name}" (${after.length} active).`);
         } else {
@@ -727,12 +745,13 @@ router.post('/:id/apply-now/:username', requireRole(ROLES.ADMIN), async (req, re
 router.post('/:id/session/:username/disconnect', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const manager = require('../services/routerConnectionManager');
-    const active = await manager.print(req.params.id, '/ppp/active', '.id,name');
+    const connectionId = await resolveConnectionId(req.params.id);
+    const active = await manager.print(connectionId, '/ppp/active', '.id,name');
     const session = active.find((s) => s.name === req.params.username);
     if (!session) {
       return res.status(404).json({ error: 'No active session for this user' });
     }
-    await manager.executeCommand(req.params.id, '/ppp/active/remove', {
+    await manager.executeCommand(connectionId, '/ppp/active/remove', {
       numbers: session['.id'] || session.name,
     });
     res.json({ success: true, message: `${req.params.username} disconnected` });
