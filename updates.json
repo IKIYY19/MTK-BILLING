@@ -74,6 +74,18 @@
       ]
     },
     {
+      "version": "2026.12.20",
+      "date": "2026-12-20",
+      "title": "Automatic expiry enforcement",
+      "category": "Billing",
+      "description": "Expired subscriptions are now moved to the payment wall automatically instead of staying active with full internet. The customer keeps portal access so they can renew.",
+      "benefits": [
+        "No free internet after the plan end date",
+        "Customers are prompted to pay through the payment wall",
+        "Expiry alerts are resolved once access is restricted"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

@@ -1015,6 +1015,13 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start RADIUS self-heal scheduler", { error: e.message });
       }
+      // Enforce expiry by moving expired subscriptions to the payment wall
+      try {
+        require("./cron/subscriptionExpiry").startCron();
+        logger.info("Subscription expiry scheduler started");
+      } catch (e) {
+        logger.warn("Could not start subscription expiry scheduler", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {
