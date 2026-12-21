@@ -492,6 +492,16 @@ router.post("/backup/schedules/:id/run", async (req, res) => {
 
 // Full PostgreSQL logical backup. Stored alongside router config backups so
 // one restore page covers both parts of the system.
+// Manually run expiry enforcement (also useful for diagnosis).
+router.post("/expiry/run", requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const result = await require("../cron/subscriptionExpiry").run();
+    res.json({ success: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.post("/backup/database", requireRole(ROLES.ADMIN), async (req, res) => {
   try {
     const backup = await require("../services/dbBackup").runDatabaseBackup();
