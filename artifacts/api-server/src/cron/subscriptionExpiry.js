@@ -61,6 +61,17 @@ async function run() {
           }
         }
 
+        // Clear the open expiry escalation now that access is restricted.
+        if (suspended.pppoe_username) {
+          await global.db.query(
+            `UPDATE alerts SET status = 'resolved', resolved_at = NOW()
+             WHERE status = 'open'
+               AND (alert_type = 'subscription_expired' OR alert_type = 'escalation')
+               AND message ILIKE $1`,
+            [`%${suspended.pppoe_username}%`],
+          ).catch(() => {});
+        }
+
         expired += 1;
         await opsAlert
           .send(
