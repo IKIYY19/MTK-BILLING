@@ -86,6 +86,18 @@
       ]
     },
     {
+      "version": "2026.12.21",
+      "date": "2026-12-21",
+      "title": "Custom SMS gateways",
+      "category": "Integrations",
+      "description": "Any HTTP/HTTPS SMS provider can now be added from Integrations Settings by entering its name, API URL, sender ID, auth and body template — no code required. Custom gateways can be tested, edited and deleted.",
+      "benefits": [
+        "Add unlimited SMS providers without a code change",
+        "Use any sender ID supported by your provider",
+        "Built-in test button verifies each gateway"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

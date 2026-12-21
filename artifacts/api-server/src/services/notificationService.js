@@ -294,6 +294,11 @@ class NotificationService {
           getService: getNexmoService,
           send: (svc, to, msg) => svc.sendSMS(to, msg),
         },
+        {
+          name: "custom",
+          getService: async () => true,
+          send: async (_svc, to, msg) => require("./customSmsGateway").send(to, msg),
+        },
       ];
 
       let result = { success: false, message: "No provider available" };

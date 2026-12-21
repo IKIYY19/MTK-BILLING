@@ -4,6 +4,7 @@
  */
 
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const db = global.db || require('../db/memory');
 const { encryptObject, decryptObject } = require('../utils/encryption');
@@ -39,6 +40,48 @@ router.get('/', async (req, res) => {
   } catch (error) {
     console.error('Error fetching integrations:', error);
     res.status(500).json({ error: 'Failed to fetch integrations' });
+  }
+});
+
+// ─── CREATE CUSTOM INTEGRATION (e.g. custom SMS gateway) ───
+router.post('/', async (req, res) => {
+  try {
+    const { display_name, category = 'sms', config_data, is_active = false } = req.body;
+    if (!display_name || !config_data) {
+      return res.status(400).json({ error: 'display_name and config_data are required' });
+    }
+    if (category === 'sms' && !config_data.api_url) {
+      return res.status(400).json({ error: 'api_url is required for an SMS gateway' });
+    }
+    await validateConfigUrls(config_data, 'custom_sms');
+    const slug = String(display_name)
+      .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')
+      .slice(0, 24) || 'gateway';
+    const service_name = `custom_sms_${slug}_${crypto.randomBytes(3).toString('hex')}`;
+    const id = require('uuid').v4();
+    await db.query(
+      `INSERT INTO integrations
+         (id, service_name, display_name, category, config_data, is_active, created_at, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, NOW(), NOW())`,
+      [id, service_name, display_name, category, JSON.stringify(encryptObject(config_data)), is_active],
+    );
+    res.status(201).json({
+      message: 'Integration created',
+      integration: { id, service_name, display_name, category, config_data, is_active },
+    });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ─── DELETE INTEGRATION ───
+router.delete('/:id', async (req, res) => {
+  try {
+    const result = await db.query('DELETE FROM integrations WHERE id = $1 RETURNING id', [req.params.id]);
+    if (!result.rows.length) {return res.status(404).json({ error: 'Integration not found' });}
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
   }
 });
 
@@ -202,7 +245,11 @@ router.post('/:id/test', async (req, res) => {
         testResult = await testAiProvider(config);
         break;
       default:
-        testResult = { success: false, message: 'Unknown service' };
+        if (integration.service_name.startsWith('custom_sms_')) {
+          testResult = await require('../services/customSmsGateway').test(integration);
+        } else {
+          testResult = { success: false, message: 'Unknown service' };
+        }
     }
 
     // Update last test status

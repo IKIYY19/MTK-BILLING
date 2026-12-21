@@ -5,7 +5,7 @@ import {
   Save, TestTube2, Eye, EyeOff, CheckCircle, XCircle, Loader2,
   Settings, Key, Globe, Search, ChevronDown, ChevronUp, Info, 
   ExternalLink, Lock, Settings2, ShieldCheck, HelpCircle, Layers,
-  AlertTriangle
+  AlertTriangle, Plus, Trash2
 } from 'lucide-react';
 import { useToast } from '../hooks/useToast';
 import { PageHeader } from '../components/PageHeader';
@@ -289,6 +289,12 @@ export default function IntegrationsSettings() {
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [dirtyIds, setDirtyIds] = useState(new Set()); // track which integrations have unsaved changes
+  const [showAddGateway, setShowAddGateway] = useState(false);
+  const [newGateway, setNewGateway] = useState({
+    display_name: '', api_url: '', sender_id: '', method: 'POST',
+    auth_type: 'none', api_key: '', auth_header: 'X-API-Key',
+    body_template: '{"to":"{phone}","text":"{message}","from":"{sender_id}"}',
+  });
   const [aiModels, setAiModels] = useState({});
   const [aiModelsLoading, setAiModelsLoading] = useState({});
   const [aiModelsError, setAiModelsError] = useState({});
@@ -308,6 +314,41 @@ export default function IntegrationsSettings() {
       console.error('Failed to fetch integrations:', error);
       toast.error('Failed to load integrations');
       setLoading(false);
+    }
+  };
+
+  const createGateway = async (e) => {
+    e.preventDefault();
+    try {
+      setSaving(true);
+      const { api_url, sender_id, method, auth_type, api_key, auth_header, body_template, display_name } = newGateway;
+      await axios.post(`${API_URL}/integrations`, {
+        display_name,
+        category: 'sms',
+        is_active: true,
+        config_data: { api_url, sender_id, method, auth_type, api_key, auth_header, body_template },
+      });
+      toast.success('SMS gateway added');
+      setShowAddGateway(false);
+      setNewGateway({
+        display_name: '', api_url: '', sender_id: '', method: 'POST',
+        auth_type: 'none', api_key: '', auth_header: 'X-API-Key',
+        body_template: '{"to":"{phone}","text":"{message}","from":"{sender_id}"}',
+      });
+      fetchIntegrations();
+    } catch (error) {
+      toast.error(error.response?.data?.error || 'Could not add gateway');
+    } finally { setSaving(false); }
+  };
+
+  const deleteGateway = async (integration) => {
+    if (!window.confirm(`Delete SMS gateway "${integration.display_name}"?`)) {return;}
+    try {
+      await axios.delete(`${API_URL}/integrations/${integration.id}`);
+      toast.success('SMS gateway deleted');
+      fetchIntegrations();
+    } catch (error) {
+      toast.error('Could not delete gateway');
     }
   };
 
@@ -807,6 +848,12 @@ export default function IntegrationsSettings() {
               }`}
             />
           </div>
+          <button
+            onClick={() => setShowAddGateway(true)}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-bold hover:bg-cyan-500/25 whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" /> Add SMS Gateway
+          </button>
         </div>
 
         {/* Grid-based integrations lists */}
@@ -990,6 +1037,15 @@ export default function IntegrationsSettings() {
 
                     {/* Action panel */}
                     <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.04]">
+                      {integration.service_name?.startsWith('custom_sms_') && (
+                        <button
+                          onClick={() => deleteGateway(integration)}
+                          className="flex items-center justify-center gap-2 px-5 py-2.5 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded-xl text-xs font-semibold"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete
+                        </button>
+                      )}
+
                       {/* Test Connection Button */}
                       <button
                         onClick={() => handleTest(integration)}
@@ -1036,6 +1092,56 @@ export default function IntegrationsSettings() {
           </div>
         )}
       </div>
+
+      {/* Add custom SMS gateway */}
+      {showAddGateway && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowAddGateway(false)}>
+          <form onSubmit={createGateway} onClick={(e) => e.stopPropagation()} className="bg-[#151821] border border-white/10 rounded-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-semibold text-white flex items-center gap-2"><MessageSquare className="w-5 h-5 text-cyan-400" /> Add SMS Gateway</h3>
+              <button type="button" onClick={() => setShowAddGateway(false)} className="text-gray-400 hover:text-white"><XCircle className="w-5 h-5" /></button>
+            </div>
+            <p className="text-xs text-gray-400">Any HTTP/HTTPS SMS API can be used. Placeholders: <code className="text-cyan-300">{'{phone}'}</code>, <code className="text-cyan-300">{'{message}'}</code>, <code className="text-cyan-300">{'{sender_id}'}</code>.</p>
+            {[
+              ['display_name', 'Gateway name'],
+              ['api_url', 'API URL'],
+              ['sender_id', 'Sender ID'],
+              ['api_key', 'API key / token'],
+              ['body_template', 'POST body template (JSON)'],
+            ].map(([key, label]) => (
+              <div key={key}>
+                <label className="block text-xs font-medium text-gray-300 mb-1">{label}</label>
+                <input
+                  value={newGateway[key]}
+                  onChange={(e) => setNewGateway((g) => ({ ...g, [key]: e.target.value }))}
+                  className="w-full bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:ring-2 focus:ring-cyan-500"
+                  required={key === 'display_name' || key === 'api_url'}
+                />
+              </div>
+            ))}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1">Method</label>
+                <select value={newGateway.method} onChange={(e) => setNewGateway((g) => ({ ...g, method: e.target.value }))} className="w-full bg-[#12141d] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
+                  <option>POST</option><option>GET</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1">Auth</label>
+                <select value={newGateway.auth_type} onChange={(e) => setNewGateway((g) => ({ ...g, auth_type: e.target.value }))} className="w-full bg-[#12141d] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
+                  <option value="none">None</option>
+                  <option value="bearer">Bearer token</option>
+                  <option value="api_key_header">API key header</option>
+                  <option value="basic">Basic auth</option>
+                </select>
+              </div>
+            </div>
+            <button type="submit" disabled={saving} className="w-full bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl py-2.5 text-sm font-semibold disabled:opacity-60">
+              {saving ? 'Adding…' : 'Add Gateway'}
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
