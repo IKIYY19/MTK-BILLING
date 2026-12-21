@@ -100,9 +100,9 @@ function startCron() {
     return false;
   }
   started = true;
-  setTimeout(() => run().catch(() => {}), 60_000).unref?.();
-  setInterval(() => run().catch(() => {}), 5 * 60 * 1000).unref?.();
-  logger.info("[Expiry] Scheduler enabled (5m)");
+  setTimeout(() => run().catch(() => {}), 3_000).unref?.();
+  setInterval(() => run().catch(() => {}), 5_000).unref?.();
+  logger.info("[Expiry] Scheduler enabled (5s)");
   return true;
 }
 

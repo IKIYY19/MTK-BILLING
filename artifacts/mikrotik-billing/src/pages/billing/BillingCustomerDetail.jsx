@@ -730,9 +730,20 @@ export function BillingCustomerDetail() {
                         {sub.plan?.name || "No plan"}
                       </span>
                       <span
-                        className={`px-2 py-0.5 rounded text-xs ${sub.status === "active" ? "bg-green-600/20 text-green-400" : "bg-red-600/20 text-red-400"}`}
+                        className={`px-2 py-0.5 rounded text-xs ${
+                          sub.status === "active"
+                            ? "bg-green-600/20 text-green-400"
+                            : sub.status === "suspended" && presence?.is_online
+                              ? "bg-amber-600/20 text-amber-300"
+                              : "bg-red-600/20 text-red-400"
+                        }`}
+                        title={sub.status === "suspended" && presence?.is_online
+                          ? "Suspended — connected to the payment wall (internet restricted)"
+                          : sub.status}
                       >
-                        {sub.status}
+                        {sub.status === "suspended" && presence?.is_online
+                          ? "Suspended · Online"
+                          : sub.status}
                       </span>
                     </div>
                     <div className="text-xs text-slate-400">

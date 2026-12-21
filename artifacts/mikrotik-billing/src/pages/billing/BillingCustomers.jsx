@@ -726,7 +726,14 @@ export function BillingCustomers() {
                         {branches.find((b) => b.id === c.branch_id)?.name || "Unassigned"}
                       </span>
                     </td>
-                    <td><span className={`customer-status-badge ${c.status === "active" ? "is-active" : c.status === "suspended" ? "is-suspended" : "is-inactive"}`}>{c.status || "unknown"}</span></td>
+                    <td>
+                      <span
+                        className={`customer-status-badge ${c.status === "active" ? "is-active" : c.status === "suspended" && presence[c.id]?.is_online ? "is-suspended" : c.status === "suspended" ? "is-suspended" : "is-inactive"}`}
+                        title={c.status === "suspended" && presence[c.id]?.is_online ? "Suspended — connected to payment wall" : c.status || "unknown"}
+                      >
+                        {c.status === "suspended" && presence[c.id]?.is_online ? "Suspended · Online" : c.status || "unknown"}
+                      </span>
+                    </td>
                     <td><span className={`customer-balance ${balance > 0 ? "has-balance" : "clear-balance"}`}>{settings.currency_symbol || settings.currency || "KES"} {balance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></td>
                     <td><PresenceBadge presence={presence[c.id]} now={presenceNow} /></td>
                     <td className="customers-actions-column">
