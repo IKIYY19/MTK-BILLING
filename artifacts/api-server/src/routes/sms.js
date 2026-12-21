@@ -17,6 +17,15 @@ const router = express.Router();
  * that was copy-pasted across /send, /send-template, and /send-bulk.
  */
 async function resolveProviderService(providerName) {
+  if (providerName && providerName.startsWith('custom_sms_')) {
+    const { decryptObject } = require('../utils/encryption');
+    const result = await global.db.query(
+      'SELECT * FROM integrations WHERE service_name = $1 AND is_active = true',
+      [providerName],
+    );
+    if (!result.rows.length) {throw new Error('Custom SMS gateway not found');}
+    return { customGateway: { ...result.rows[0], config: decryptObject(result.rows[0].config_data) } };
+  }
   switch (providerName) {
     case "smsleopard":    return notificationService.getSmsLeopardService();
     case "bulksms_kenya": return notificationService.getBulkSmsKenyaService();
@@ -33,6 +42,11 @@ async function resolveProviderService(providerName) {
  * Handles the africas_talking / whatsapp / generic branching in one place.
  */
 async function sendViaProvider(service, providerName, recipients, message) {
+  if (service?.customGateway) {
+    return require("../services/customSmsGateway").sendVia(
+      service.customGateway, recipients[0], message,
+    );
+  }
   if (providerName === "africas_talking" || providerName === undefined) {
     const formatted = recipients.map(r => notificationService.formatPhone(r));
     return service.sendSMS(formatted, message);

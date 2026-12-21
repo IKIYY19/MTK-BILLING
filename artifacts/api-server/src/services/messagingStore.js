@@ -71,6 +71,13 @@ const DEFAULT_TEMPLATES = [
     body: 'Hi {customer_name}: your {plan_name} account {account_number} is due on {due_date} ({days_left} day(s) left). Pay via M-Pesa Paybill {paybill}/Acc {account_number}. Support {support_phone} - {company_name}',
     is_active: true,
   },
+  {
+    id: 'password_reset',
+    name: 'Portal PIN Reset Code',
+    event: 'password_reset',
+    body: '{company_name}: your portal PIN reset code is {reset_code}. It expires in 30 minutes. If you did not request this, ignore this message.',
+    is_active: true,
+  },
 ];
 
 const fallbackState = {

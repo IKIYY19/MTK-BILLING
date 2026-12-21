@@ -15,6 +15,7 @@ export function SMSPage() {
   const [settings, setSettings] = useState({});
   const [balance, setBalance] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState('africas_talking');
+  const [customProviders, setCustomProviders] = useState([]);
 
   // Send form
   const [sendTo, setSendTo] = useState('');
@@ -39,6 +40,7 @@ export function SMSPage() {
     { id: 'nexmo', name: 'Nexmo (Vonage)' },
     { id: 'twilio', name: 'Twilio' },
     { id: 'whatsapp', name: 'WhatsApp' },
+    ...customProviders.map((g) => ({ id: g.service_name, name: g.display_name || g.service_name })),
   ];
 
   useEffect(() => {
@@ -46,6 +48,11 @@ export function SMSPage() {
     fetchLogs();
     fetchSettings();
     fetchBalance();
+    axios.get(`${API}/integrations`)
+      .then(({ data }) => setCustomProviders(
+        (data || []).filter((g) => g.service_name?.startsWith('custom_sms_') && g.is_active),
+      ))
+      .catch(() => {});
   }, []);
 
   const fetchTemplates = async () => {
