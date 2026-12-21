@@ -172,6 +172,7 @@ async function logMessage(log) {
       channel: log.channel || "sms",
       event: log.event || null,
       template_id: log.template_id || null,
+      provider: log.provider || null,
       to: Array.isArray(log.to) ? log.to : log.to ? [log.to] : [],
       message: log.message,
       status: log.status,
@@ -214,6 +215,7 @@ function buildMessageVariables(data = {}) {
       : "",
     pause_reason: data.pause_reason || data.sub?.pause_reason || "",
     paused_days: data.paused_days || 0,
+    reset_code: data.reset_code || "",
     account_number:
       data.account_number || data.customer?.account_number || data.sub?.account_number || "",
     start_date: data.start_date || data.sub?.start_date || "",
@@ -296,7 +298,7 @@ class NotificationService {
         },
         {
           name: "custom",
-          getService: async () => true,
+          getService: async () => ({ isConfigured: true }),
           send: async (_svc, to, msg) => require("./customSmsGateway").send(to, msg),
         },
       ];
@@ -320,6 +322,7 @@ class NotificationService {
         event,
         template_id: templateId,
         provider: result.provider || "none",
+        metadata: { provider: result.provider || result.providerName || "none" },
         to: [phone],
         message,
         status: result.success ? "sent" : "failed",
