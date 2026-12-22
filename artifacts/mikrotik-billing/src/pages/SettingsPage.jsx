@@ -203,6 +203,7 @@ export function SettingsPage() {
   const { theme, setTheme, mode, setMode, eyeFilter, setEyeFilter, eyeIntensity, setEyeIntensity, themes } = useTheme();
   const [activeTab, setActiveTab] = useState("general");
   const [updates, setUpdates] = useState(null);
+  const [showAllUpdates, setShowAllUpdates] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
@@ -1726,8 +1727,20 @@ export function SettingsPage() {
               {updates && (!updates.entries || updates.entries.length === 0) && (
                 <p className="text-sm text-zinc-400">No updates recorded yet.</p>
               )}
+              {updates?.entries?.length > 10 && (
+                <div className="mb-4 flex justify-end">
+                  <button
+                    onClick={() => setShowAllUpdates((v) => !v)}
+                    className="text-xs text-blue-400 hover:text-blue-300 border border-blue-500/20 rounded-lg px-3 py-1.5"
+                  >
+                    {showAllUpdates
+                      ? "Show recent 10"
+                      : `Show all ${updates.entries.length} updates`}
+                  </button>
+                </div>
+              )}
               <div className="space-y-4">
-                {(updates?.entries || []).map((entry, index) => (
+                {(showAllUpdates ? (updates?.entries || []) : (updates?.entries || []).slice(0, 10)).map((entry, index) => (
                   <div
                     key={`${entry.version}-${index}`}
                     className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-5"
