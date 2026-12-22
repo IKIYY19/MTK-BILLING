@@ -775,6 +775,80 @@ router.get('/:id/logs', requireRole(ROLES.ADMIN), async (req, res) => {
   }
 });
 
+// Router health / system resources.
+router.get('/:id/health', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const manager = require('../services/routerConnectionManager');
+    const rows = await manager.print(connectionId, '/system/resource',
+      '.id,uptime,cpu,cpu-load,free-memory,total-memory,free-hdd-space,total-hdd-space,version,board-name,architecture-name');
+    const r = rows[0] || {};
+    const pct = (free, total) => total > 0 ? Math.round((1 - free / total) * 100) : 0;
+    res.json({
+      uptime: r.uptime || null,
+      cpu: r.cpu || null,
+      cpu_load: r['cpu-load'] !== undefined ? Number(r['cpu-load']) : null,
+      memory_total: Number(r['total-memory'] || 0),
+      memory_free: Number(r['free-memory'] || 0),
+      memory_used_pct: pct(Number(r['free-memory'] || 0), Number(r['total-memory'] || 0)),
+      disk_total: Number(r['total-hdd-space'] || 0),
+      disk_free: Number(r['free-hdd-space'] || 0),
+      disk_used_pct: pct(Number(r['free-hdd-space'] || 0), Number(r['total-hdd-space'] || 0)),
+      version: r.version || null,
+      board_name: r['board-name'] || null,
+      architecture: r['architecture-name'] || null,
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+// IP pool capacity and usage.
+router.get('/:id/pools', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const manager = require('../services/routerConnectionManager');
+    const pools = await manager.print(connectionId, '/ip/pool', '.id,name,ranges');
+    const used = await manager.print(connectionId, '/ip/pool/used', '.id,address');
+    const countByPool = {};
+    for (const row of used) {
+      const key = row.pool || row['.id'] || '';
+      countByPool[key] = (countByPool[key] || 0) + 1;
+    }
+    const result = pools.map((p) => ({
+      name: p.name,
+      ranges: p.ranges || '',
+      used: countByPool[p.name] || countByPool[p['.id']] || 0,
+    }));
+    res.json({ pools: result, total_used: used.length });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
+// Interface / port link state and traffic/error counters.
+router.get('/:id/interfaces', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const manager = require('../services/routerConnectionManager');
+    const rows = await manager.print(connectionId, '/interface',
+      '.id,name,type,mac-address,running,disabled,rx-byte,tx-byte,rx-packet,tx-packet,rx-error,tx-error,rx-drop,tx-drop,rx-bits-per-sec,tx-bits-per-sec');
+    res.json({
+      interfaces: rows.map((r) => ({
+        name: r.name, type: r.type, mac: r['mac-address'],
+        running: String(r.running) === 'true', disabled: String(r.disabled) === 'true',
+        rx_bytes: Number(r['rx-byte'] || 0), tx_bytes: Number(r['tx-byte'] || 0),
+        rx_packets: Number(r['rx-packet'] || 0), tx_packets: Number(r['tx-packet'] || 0),
+        rx_errors: Number(r['rx-error'] || 0), tx_errors: Number(r['tx-error'] || 0),
+        rx_drops: Number(r['rx-drop'] || 0), tx_drops: Number(r['tx-drop'] || 0),
+        rx_bps: Number(r['rx-bits-per-sec'] || 0), tx_bps: Number(r['tx-bits-per-sec'] || 0),
+      })),
+    });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Live PPPoE sessions with disconnect support.
 router.get('/:id/sessions', requireRole(ROLES.ADMIN), async (req, res) => {
   try {

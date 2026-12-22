@@ -89,6 +89,7 @@ export default function RoutersPage() {
   const [routerAction, setRouterAction] = useState(null);
   const [routerTools, setRouterTools] = useState(null);
   const [toolsLoading, setToolsLoading] = useState(false);
+  const [diagModal, setDiagModal] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState(null);
   const [lastError, setLastError] = useState(null);
   const [watchAttempts, setWatchAttempts] = useState(0);
@@ -290,6 +291,20 @@ export default function RoutersPage() {
     } catch (e) {
       toast.error(e.response?.data?.error || "Delete failed");
     } finally { setDeleting(null); }
+  };
+
+  const fetchDiag = async (router, tab) => {
+    try {
+      const { data } = await axios.get(`${API}/mikrotik/${router.id}/${tab}`);
+      setDiagModal((prev) => prev ? { ...prev, data } : prev);
+    } catch (e) {
+      toast.error(e.response?.data?.error || `Could not load ${tab}`);
+    }
+  };
+
+  const openDiag = (router, tab = 'health') => {
+    setDiagModal({ router, tab, data: null });
+    fetchDiag(router, tab);
   };
 
   const fetchRouterLogs = async (router) => {
@@ -942,6 +957,13 @@ export default function RoutersPage() {
                               >
                                 <FileText className="w-4 h-4" />
                               </button>
+                              <button
+                                onClick={() => openDiag(r)}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-emerald-400 hover:bg-emerald-500/10 transition-colors"
+                                title="Health, IP pools and port stats"
+                              >
+                                <Server className="w-4 h-4" />
+                              </button>
                             </>
                           )}
                           <button
@@ -1558,6 +1580,93 @@ export default function RoutersPage() {
                     </table>
                   </div>
                 </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Router diagnostics: health, pools, interfaces */}
+      {diagModal && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setDiagModal(null)}>
+          <div className="bg-zinc-900 border border-zinc-700/50 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+            <div className="p-4 border-b border-zinc-800 flex items-center justify-between shrink-0">
+              <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                <Server className="w-4 h-4 text-emerald-400" /> Diagnostics — {diagModal.router?.name}
+              </h3>
+              <div className="flex items-center gap-2">
+                <button onClick={() => fetchDiag(diagModal.router, diagModal.tab)} className="p-1.5 rounded-lg text-zinc-500 hover:text-white" title="Refresh">
+                  <RefreshCw className="w-4 h-4" />
+                </button>
+                <button onClick={() => setDiagModal(null)} className="text-zinc-400 hover:text-white"><X className="w-5 h-5" /></button>
+              </div>
+            </div>
+            <div className="flex gap-2 px-4 pt-3">
+              {[['health', 'Health'], ['pools', 'IP Pools'], ['interfaces', 'Ports']].map(([id, label]) => (
+                <button
+                  key={id}
+                  onClick={() => { setDiagModal((p) => ({ ...p, tab: id, data: null })); fetchDiag(diagModal.router, id); }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium ${diagModal.tab === id ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400 hover:text-white'}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="p-4 overflow-auto flex-1">
+              {!diagModal.data ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-zinc-400 text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Loading…</div>
+              ) : diagModal.tab === 'health' ? (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[
+                    ['Uptime', diagModal.data.uptime || '—'],
+                    ['CPU load', diagModal.data.cpu_load !== null ? `${diagModal.data.cpu_load}%` : '—'],
+                    ['Memory used', `${diagModal.data.memory_used_pct}% (${formatBytes(diagModal.data.memory_free)} free)`],
+                    ['Disk used', `${diagModal.data.disk_used_pct}% (${formatBytes(diagModal.data.disk_free)} free)`],
+                    ['Model', diagModal.data.board_name || '—'],
+                    ['RouterOS', diagModal.data.version || '—'],
+                    ['CPU', diagModal.data.cpu || '—'],
+                    ['Architecture', diagModal.data.architecture || '—'],
+                  ].map(([k, v]) => (
+                    <div key={k} className="bg-zinc-800/40 border border-zinc-700/40 rounded-xl p-3">
+                      <div className="text-[11px] text-zinc-500">{k}</div>
+                      <div className="text-sm font-semibold text-white mt-1 break-all">{v}</div>
+                    </div>
+                  ))}
+                </div>
+              ) : diagModal.tab === 'pools' ? (
+                <table className="w-full text-sm">
+                  <thead><tr className="text-left text-xs uppercase tracking-wider text-zinc-500 border-b border-zinc-800"><th className="py-2">Pool</th><th>Ranges</th><th>Used</th></tr></thead>
+                  <tbody>
+                    {(diagModal.data.pools || []).map((p, i) => (
+                      <tr key={i} className="border-b border-zinc-800/50 text-zinc-300">
+                        <td className="py-2 font-medium text-white">{p.name}</td>
+                        <td className="font-mono text-xs text-zinc-400">{p.ranges}</td>
+                        <td className="font-semibold text-cyan-300">{p.used}</td>
+                      </tr>
+                    ))}
+                    {(diagModal.data.pools || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-zinc-500">No pools found.</td></tr>}
+                  </tbody>
+                </table>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead><tr className="text-left text-xs uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
+                      <th className="py-2">Port</th><th>State</th><th>Live RX / TX</th><th>Errors</th><th>Drops</th><th>Total RX / TX</th>
+                    </tr></thead>
+                    <tbody>
+                      {(diagModal.data.interfaces || []).map((p) => (
+                        <tr key={p.name} className="border-b border-zinc-800/50 text-zinc-300">
+                          <td className="py-2 font-mono font-medium text-white">{p.name}</td>
+                          <td className={p.disabled ? 'text-red-400' : p.running ? 'text-emerald-400' : 'text-zinc-500'}>{p.disabled ? 'Disabled' : p.running ? 'Up' : 'Down'}</td>
+                          <td className="text-xs font-mono">{p.rx_bps || p.tx_bps ? `↓ ${formatBps(p.rx_bps)} / ↑ ${formatBps(p.tx_bps)}` : '—'}</td>
+                          <td className="text-xs font-mono text-amber-400">{p.rx_errors + p.tx_errors || '—'}</td>
+                          <td className="text-xs font-mono text-amber-400">{p.rx_drops + p.tx_drops || '—'}</td>
+                          <td className="text-xs font-mono text-zinc-500">{formatBytes(p.rx_bytes)} / {formatBytes(p.tx_bytes)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>
