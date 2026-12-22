@@ -539,8 +539,8 @@ export default function IntegrationsSettings() {
             onFocus={() => setEditingId(integration.id)}
             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer transition-all hover:bg-white/[0.05]"
           >
-            <option value="sandbox" className="bg-[#10121a]">Sandbox / Development</option>
-            <option value="live" className="bg-[#10121a]">Live / Production</option>
+            <option value="sandbox" className="bg-[var(--bg-card)]">Sandbox / Development</option>
+            <option value="live" className="bg-[var(--bg-card)]">Live / Production</option>
           </select>
         </div>
       );
@@ -559,18 +559,18 @@ export default function IntegrationsSettings() {
             onFocus={() => setEditingId(integration.id)}
             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer transition-all hover:bg-white/[0.05]"
           >
-            <option value="KES" className="bg-[#10121a]">KES (KSh) - Kenyan Shilling</option>
-            <option value="UGX" className="bg-[#10121a]">UGX (USh) - Ugandan Shilling</option>
-            <option value="TZS" className="bg-[#10121a]">TZS (TSh) - Tanzanian Shilling</option>
-            <option value="RWF" className="bg-[#10121a]">RWF (RF) - Rwandan Franc</option>
-            <option value="GHS" className="bg-[#10121a]">GHS (GH₵) - Ghanaian Cedi</option>
-            <option value="NGN" className="bg-[#10121a]">NGN (₦) - Nigerian Naira</option>
-            <option value="ZAR" className="bg-[#10121a]">ZAR (R) - South African Rand</option>
-            <option value="USD" className="bg-[#10121a]">USD ($) - US Dollar</option>
-            <option value="EUR" className="bg-[#10121a]">EUR (€) - Euro</option>
-            <option value="GBP" className="bg-[#10121a]">GBP (£) - British Pound</option>
-            <option value="usd" className="bg-[#10121a]">usd - US Dollar (legacy)</option>
-            <option value="kes" className="bg-[#10121a]">kes - Kenyan Shilling (legacy)</option>
+            <option value="KES" className="bg-[var(--bg-card)]">KES (KSh) - Kenyan Shilling</option>
+            <option value="UGX" className="bg-[var(--bg-card)]">UGX (USh) - Ugandan Shilling</option>
+            <option value="TZS" className="bg-[var(--bg-card)]">TZS (TSh) - Tanzanian Shilling</option>
+            <option value="RWF" className="bg-[var(--bg-card)]">RWF (RF) - Rwandan Franc</option>
+            <option value="GHS" className="bg-[var(--bg-card)]">GHS (GH₵) - Ghanaian Cedi</option>
+            <option value="NGN" className="bg-[var(--bg-card)]">NGN (₦) - Nigerian Naira</option>
+            <option value="ZAR" className="bg-[var(--bg-card)]">ZAR (R) - South African Rand</option>
+            <option value="USD" className="bg-[var(--bg-card)]">USD ($) - US Dollar</option>
+            <option value="EUR" className="bg-[var(--bg-card)]">EUR (€) - Euro</option>
+            <option value="GBP" className="bg-[var(--bg-card)]">GBP (£) - British Pound</option>
+            <option value="usd" className="bg-[var(--bg-card)]">usd - US Dollar (legacy)</option>
+            <option value="kes" className="bg-[var(--bg-card)]">kes - Kenyan Shilling (legacy)</option>
           </select>
         </div>
       );
@@ -599,7 +599,7 @@ export default function IntegrationsSettings() {
             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer transition-all hover:bg-white/[0.05]"
           >
             {countryOptions.map(c => (
-              <option key={c.code} value={c.code} className="bg-[#10121a]">{c.code} — {c.name}</option>
+              <option key={c.code} value={c.code} className="bg-[var(--bg-card)]">{c.code} — {c.name}</option>
             ))}
           </select>
         </div>
@@ -619,12 +619,12 @@ export default function IntegrationsSettings() {
             onFocus={() => setEditingId(integration.id)}
             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent cursor-pointer transition-all hover:bg-white/[0.05]"
           >
-            <option value="us-east-1" className="bg-[#10121a]">us-east-1 (N. Virginia)</option>
-            <option value="us-west-2" className="bg-[#10121a]">us-west-2 (Oregon)</option>
-            <option value="eu-west-1" className="bg-[#10121a]">eu-west-1 (Ireland)</option>
-            <option value="eu-central-1" className="bg-[#10121a]">eu-central-1 (Frankfurt)</option>
-            <option value="ap-southeast-1" className="bg-[#10121a]">ap-southeast-1 (Singapore)</option>
-            <option value="ap-southeast-2" className="bg-[#10121a]">ap-southeast-2 (Sydney)</option>
+            <option value="us-east-1" className="bg-[var(--bg-card)]">us-east-1 (N. Virginia)</option>
+            <option value="us-west-2" className="bg-[var(--bg-card)]">us-west-2 (Oregon)</option>
+            <option value="eu-west-1" className="bg-[var(--bg-card)]">eu-west-1 (Ireland)</option>
+            <option value="eu-central-1" className="bg-[var(--bg-card)]">eu-central-1 (Frankfurt)</option>
+            <option value="ap-southeast-1" className="bg-[var(--bg-card)]">ap-southeast-1 (Singapore)</option>
+            <option value="ap-southeast-2" className="bg-[var(--bg-card)]">ap-southeast-2 (Sydney)</option>
           </select>
         </div>
       );
@@ -721,7 +721,7 @@ export default function IntegrationsSettings() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0f111a] flex items-center justify-center">
+      <div className="min-h-screen bg-[var(--bg-primary)] flex items-center justify-center">
         <div className="text-center space-y-4">
           <Loader2 className="w-10 h-10 text-blue-500 animate-spin mx-auto" />
           <p className="text-gray-400 text-sm font-medium tracking-wide">Syncing Integrations settings...</p>
@@ -749,7 +749,7 @@ export default function IntegrationsSettings() {
   const issuesCount = integrations.filter(i => i.is_active && i.last_test_status === 'failed').length;
 
   return (
-    <div className="bg-[#0f111a] text-white p-6 md:p-8 relative overflow-x-hidden">
+    <div className="bg-[var(--bg-primary)] text-white p-6 md:p-8 relative overflow-x-hidden">
       {/* Decorative gradient overlay */}
       <div className="absolute top-0 left-0 right-0 h-64 bg-gradient-to-b from-blue-500/5 to-transparent pointer-events-none" />
       <div className="max-w-7xl mx-auto relative z-10 space-y-8">
@@ -763,7 +763,7 @@ export default function IntegrationsSettings() {
 
         {/* Stats Row */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-[#151821]/30 border border-white/[0.05] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
             <div>
               <p className="text-gray-400 text-xs font-semibold uppercase tracking-wider">Total Services</p>
               <h3 className="text-2xl font-bold text-white mt-1">{totalCount}</h3>
@@ -773,7 +773,7 @@ export default function IntegrationsSettings() {
             </div>
           </div>
 
-          <div className="bg-[#151821]/30 border border-white/[0.05] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
             <div>
               <p className="text-gray-400 text-xs font-semibold uppercase tracking-wider">Active Integrations</p>
               <h3 className="text-2xl font-bold text-white mt-1">{activeCount}</h3>
@@ -783,7 +783,7 @@ export default function IntegrationsSettings() {
             </div>
           </div>
 
-          <div className="bg-[#151821]/30 border border-white/[0.05] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
             <div>
               <p className="text-gray-400 text-xs font-semibold uppercase tracking-wider">Connected</p>
               <h3 className="text-2xl font-bold text-white mt-1">{connectedCount}</h3>
@@ -793,7 +793,7 @@ export default function IntegrationsSettings() {
             </div>
           </div>
 
-          <div className="bg-[#151821]/30 border border-white/[0.05] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl p-5 backdrop-blur-md flex items-center justify-between shadow-xl">
             <div>
               <p className="text-gray-400 text-xs font-semibold uppercase tracking-wider">Issues / Untested</p>
               <h3 className="text-2xl font-bold text-white mt-1">{issuesCount}</h3>
@@ -805,7 +805,7 @@ export default function IntegrationsSettings() {
         </div>
 
         {/* Filter bar */}
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-[#12141d]/40 p-2.5 border border-white/[0.04] rounded-2xl backdrop-blur-md">
+        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 bg-[var(--bg-surface)] p-2.5 border border-white/[0.04] rounded-2xl backdrop-blur-md">
           {/* Scrollable Tabs */}
           <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none max-w-full">
             {TABS.map(tab => {
@@ -871,10 +871,10 @@ export default function IntegrationsSettings() {
             return (
               <div 
                 key={integration.id}
-                className={`bg-[#151821]/30 border border-white/[0.05] rounded-2xl overflow-hidden transition-all duration-300 backdrop-blur-lg flex flex-col ${
+                className={`bg-[var(--bg-card)] border border-[var(--border-subtle)] rounded-2xl overflow-hidden transition-all duration-300 backdrop-blur-lg flex flex-col ${
                   isExpanded 
                     ? 'ring-1 ring-blue-500/30 border-blue-500/20 shadow-[0_0_30px_rgba(59,130,246,0.05)] md:col-span-2 xl:col-span-3' 
-                    : 'hover:border-white/[0.1] hover:bg-[#151821]/50'
+                    : 'hover:border-white/[0.1] hover:bg-[var(--bg-card-hover)]'
                 }`}
               >
                 {/* Card Header Info */}
@@ -975,9 +975,9 @@ export default function IntegrationsSettings() {
                             onFocus={() => setEditingId(integration.id)}
                             className="w-full px-4 py-3 bg-white/[0.03] border border-white/10 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                           >
-                            <option value="" className="bg-[#10121a]">Select a model…</option>
+                            <option value="" className="bg-[var(--bg-card)]">Select a model…</option>
                             {aiModels[integration.id].map(model => (
-                              <option key={model} value={model} className="bg-[#10121a]">{model}</option>
+                              <option key={model} value={model} className="bg-[var(--bg-card)]">{model}</option>
                             ))}
                           </select>
                         ) : (
@@ -1084,7 +1084,7 @@ export default function IntegrationsSettings() {
 
         {/* Empty Search/Tab State */}
         {filteredIntegrations.length === 0 && (
-          <div className="text-center py-20 bg-[#151821]/20 border border-white/[0.04] rounded-2xl backdrop-blur-md">
+          <div className="text-center py-20 bg-[var(--bg-surface)] border border-white/[0.04] rounded-2xl backdrop-blur-md">
             <Settings className="w-12 h-12 text-gray-600 mx-auto mb-4" />
             <h3 className="text-lg font-bold text-white mb-1">No Integrations Found</h3>
             <p className="text-sm text-gray-400">
@@ -1097,7 +1097,7 @@ export default function IntegrationsSettings() {
       {/* Add custom SMS gateway */}
       {showAddGateway && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4" onClick={() => setShowAddGateway(false)}>
-          <form onSubmit={createGateway} onClick={(e) => e.stopPropagation()} className="bg-[#151821] border border-white/10 rounded-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+          <form onSubmit={createGateway} onClick={(e) => e.stopPropagation()} className="bg-[var(--bg-card)] border border-white/10 rounded-2xl w-full max-w-lg p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold text-white flex items-center gap-2"><MessageSquare className="w-5 h-5 text-cyan-400" /> Add SMS Gateway</h3>
               <button type="button" onClick={() => setShowAddGateway(false)} className="text-gray-400 hover:text-white"><XCircle className="w-5 h-5" /></button>
@@ -1125,13 +1125,13 @@ export default function IntegrationsSettings() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-medium text-gray-300 mb-1">Method</label>
-                <select value={newGateway.method} onChange={(e) => setNewGateway((g) => ({ ...g, method: e.target.value }))} className="w-full bg-[#12141d] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
+                <select value={newGateway.method} onChange={(e) => setNewGateway((g) => ({ ...g, method: e.target.value }))} className="w-full bg-[var(--bg-surface)] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
                   <option>POST</option><option>GET</option>
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-gray-300 mb-1">Auth</label>
-                <select value={newGateway.auth_type} onChange={(e) => setNewGateway((g) => ({ ...g, auth_type: e.target.value }))} className="w-full bg-[#12141d] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
+                <select value={newGateway.auth_type} onChange={(e) => setNewGateway((g) => ({ ...g, auth_type: e.target.value }))} className="w-full bg-[var(--bg-surface)] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white">
                   <option value="none">None</option>
                   <option value="bearer">Bearer token</option>
                   <option value="api_key_header">API key header</option>
