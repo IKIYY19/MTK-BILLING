@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Send, Settings, FileText, MessageSquare, CheckCircle, XCircle, Clock, Eye, X } from 'lucide-react';
+import { Send, Settings, FileText, MessageSquare, CheckCircle, XCircle, Clock, Eye, X, Smartphone, Loader2 } from 'lucide-react';
 import { useToast } from '../../hooks/useToast';
 import { Button } from '../../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card';
@@ -16,6 +16,10 @@ export function SMSPage() {
   const [balance, setBalance] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState('africas_talking');
   const [customProviders, setCustomProviders] = useState([]);
+  const [topupAmount, setTopupAmount] = useState('');
+  const [topupPhone, setTopupPhone] = useState('+254746447739');
+  const [topups, setTopups] = useState([]);
+  const [topupBusy, setTopupBusy] = useState(false);
 
   // Send form
   const [sendTo, setSendTo] = useState('');
@@ -53,7 +57,27 @@ export function SMSPage() {
         (data || []).filter((g) => g.service_name?.startsWith('custom_sms_') && g.is_active),
       ))
       .catch(() => {});
+    fetchTopups();
   }, []);
+
+  const fetchTopups = async () => {
+    try { const { data } = await axios.get(`${API}/sms/topups`); setTopups(data || []); } catch {}
+  };
+
+  const requestTopup = async (e) => {
+    e.preventDefault();
+    setTopupBusy(true);
+    try {
+      const { data } = await axios.post(`${API}/sms/topup`, {
+        amount: Number(topupAmount), phone: topupPhone,
+      });
+      toast.success('M-Pesa prompt sent', 'Check your phone to confirm the SMS top-up');
+      setTopupAmount('');
+      setTimeout(fetchTopups, 5000);
+    } catch (err) {
+      toast.error('Top-up failed', err.response?.data?.error || err.message);
+    } finally { setTopupBusy(false); }
+  };
 
   const fetchTemplates = async () => {
     try { const { data } = await axios.get(`${API}/sms/templates`); setTemplates(data); } catch (error) { console.error('Failed to fetch SMS templates:', error); toast.error('Failed to load templates', error.response?.data?.error || error.message); }
@@ -158,10 +182,22 @@ export function SMSPage() {
         </div>
         <div className="flex items-center gap-4">
           {balance && (
-            <Card className="card-gradient px-4 py-2">
-              <span className="text-sm text-slate-400">Balance: </span>
-              <span className="text-white font-semibold">{balance.balance} {balance.unit}</span>
-              {balance.isSandbox && <span className="text-xs text-amber-400 ml-2">(Sandbox)</span>}
+            <Card className="card-gradient px-4 py-2 text-right">
+              {balance.balance !== null && balance.balance !== undefined && (
+                <div>
+                  <span className="text-sm text-slate-400">Balance: </span>
+                  <span className="text-white font-semibold">{balance.balance} {balance.unit}</span>
+                  {balance.isSandbox && <span className="text-xs text-amber-400 ml-2">(Sandbox)</span>}
+                </div>
+              )}
+              {(balance.gateways || []).map((g) => (
+                <div key={g.provider} className="text-xs">
+                  <span className="text-slate-400">{g.name}: </span>
+                  <span className="text-white font-semibold">
+                    {g.balance !== null && g.balance !== undefined ? `${g.balance} ${g.unit}` : (g.error || 'No balance API')}
+                  </span>
+                </div>
+              ))}
             </Card>
           )}
         </div>
@@ -174,6 +210,7 @@ export function SMSPage() {
           { id: 'bulk', label: 'Bulk SMS', icon: MessageSquare },
           { id: 'templates', label: 'Templates', icon: FileText },
           { id: 'logs', label: 'SMS Logs', icon: MessageSquare },
+          { id: 'topup', label: 'Top Up', icon: Smartphone },
           { id: 'settings', label: 'Settings', icon: Settings },
         ].map(tab => (
           <Button
@@ -436,6 +473,49 @@ export function SMSPage() {
       )}
 
       {/* Settings Tab */}
+      {activeTab === 'topup' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <Card className="p-6">
+            <CardHeader className="px-0 pt-0">
+              <CardTitle className="flex items-center gap-2 text-white"><Smartphone className="w-5 h-5 text-emerald-400" /> Top Up SMS Credits via M-Pesa</CardTitle>
+            </CardHeader>
+            <form onSubmit={requestTopup} className="space-y-4">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Admin M-Pesa phone</label>
+                <input value={topupPhone} onChange={(e) => setTopupPhone(e.target.value)} className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white" required />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Amount (KES)</label>
+                <input type="number" min="1" value={topupAmount} onChange={(e) => setTopupAmount(e.target.value)} placeholder="e.g. 1000" className="w-full bg-zinc-900 border border-zinc-700 rounded-lg px-3 py-2 text-sm text-white" required />
+              </div>
+              <Button type="submit" disabled={topupBusy} className="w-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-2">
+                {topupBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
+                {topupBusy ? 'Sending prompt…' : 'Send M-Pesa Prompt'}
+              </Button>
+              <p className="text-xs text-slate-500">Records an M-Pesa SMS credit top-up. Provider credit purchase is applied once the provider recharge API is configured.</p>
+            </form>
+          </Card>
+          <Card className="p-6">
+            <CardHeader className="px-0 pt-0">
+              <CardTitle className="text-white">Top-up History</CardTitle>
+            </CardHeader>
+            <div className="space-y-2 max-h-96 overflow-y-auto">
+              {topups.length === 0 && <p className="text-sm text-slate-500">No top-ups yet.</p>}
+              {topups.map((t) => (
+                <div key={t.id} className="flex items-center justify-between bg-zinc-900/60 rounded-lg px-3 py-2 text-sm">
+                  <div>
+                    <span className="text-white font-semibold">KES {Number(t.amount).toFixed(2)}</span>
+                    <span className="text-xs text-slate-500 ml-2">{t.phone}</span>
+                    <div className="text-xs text-slate-500">{new Date(t.created_at).toLocaleString()}</div>
+                  </div>
+                  <span className={`text-xs px-2 py-0.5 rounded ${t.status === 'completed' ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400'}`}>{t.status}</span>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      )}
+
       {activeTab === 'settings' && (
         <Card className="card-gradient p-6 space-y-4">
           <CardHeader className="p-0 mb-4">

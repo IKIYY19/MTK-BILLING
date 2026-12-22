@@ -98,6 +98,18 @@
       ]
     },
     {
+      "version": "2026.12.22",
+      "date": "2026-12-22",
+      "title": "SMS balance display and M-Pesa top-up",
+      "category": "Integrations",
+      "description": "Custom SMS gateways can now include a balance check URL and field, shown on the SMS page alongside Africa's Talking balance. A new Top Up tab sends an M-Pesa STK prompt and keeps a top-up history.",
+      "benefits": [
+        "See remaining SMS credits from any configured gateway",
+        "Top up SMS credits from the SMS page via M-Pesa",
+        "Every top-up is recorded with its receipt and status"
+      ]
+    },
+    {
       "version": "2026.12.19",
       "date": "2026-12-19",
       "title": "RADIUS self-healing on payment",

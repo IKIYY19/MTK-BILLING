@@ -812,6 +812,13 @@ async function handleMpesaCallback(req, res) {
       return res.json({ ResultCode: 0, ResultDesc: 'Success' });
     }
 
+    // Operator SMS credit top-ups use their own ledger, not payment_sessions.
+    if (verification.success && verification.mpesaReceipt) {
+      require('./sms').completeTopup(checkoutRequestId, verification.mpesaReceipt)
+        .then((done) => { if (done) {console.log('[SMS] M-Pesa top-up completed', checkoutRequestId);} })
+        .catch((err) => console.error('[SMS] top-up completion error:', err.message));
+    }
+
     const captiveHotspot = require('../services/captiveHotspot');
     const hotspotSession =
       await captiveHotspot.findByCheckoutRequestId(checkoutRequestId);

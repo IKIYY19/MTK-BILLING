@@ -101,4 +101,68 @@ async function test(gateway) {
   return sendVia(gateway, to, "Giraffe Networks SMS gateway test");
 }
 
-module.exports = { send, test, listGateways, sendVia };
+function extractBalance(data, field) {
+  if (data === null || data === undefined) {return null;}
+  if (typeof data === "number") {return data;}
+  if (typeof data === "string") {return data;}
+  if (Array.isArray(data)) {return extractBalance(data[0], field);}
+  if (field) {
+    for (const part of String(field).split(".")) {
+      if (data && Object.prototype.hasOwnProperty.call(data, part)) {
+        data = data[part];
+      } else {
+        return null;
+      }
+    }
+    return data;
+  }
+  for (const key of ["balance", "credits", "sms_balance", "units", "remaining", "wallet_balance"]) {
+    if (data[key] !== undefined) {return data[key];}
+  }
+  if (data.data) {return extractBalance(data.data, null);}
+  return null;
+}
+
+async function checkBalance(gateway) {
+  const cfg = gateway.config;
+  if (!cfg.balance_url) {return null;}
+  const values = {
+    phone: "", message: "", sender_id: cfg.sender_id || "", api_key: cfg.api_key || "",
+  };
+  const response = await axios({
+    url: fill(cfg.balance_url, values),
+    method: String(cfg.balance_method || "GET").toUpperCase(),
+    headers: authHeaders(cfg),
+    timeout: 10000,
+  });
+  const data = response.data;
+  return {
+    provider: gateway.service_name,
+    name: gateway.display_name || gateway.service_name,
+    balance: extractBalance(data, cfg.balance_field),
+    unit: cfg.balance_unit || "credits",
+    raw: typeof data === "string" ? data.slice(0, 200) : undefined,
+  };
+}
+
+async function listBalances() {
+  const gateways = await listGateways().catch(() => []);
+  const results = [];
+  for (const gateway of gateways) {
+    if (!gateway.config.balance_url) {continue;}
+    try {
+      results.push(await checkBalance(gateway));
+    } catch {
+      results.push({
+        provider: gateway.service_name,
+        name: gateway.display_name || gateway.service_name,
+        balance: null,
+        unit: gateway.config.balance_unit || "credits",
+        error: "Balance check failed",
+      });
+    }
+  }
+  return results;
+}
+
+module.exports = { send, test, listGateways, sendVia, checkBalance, listBalances };

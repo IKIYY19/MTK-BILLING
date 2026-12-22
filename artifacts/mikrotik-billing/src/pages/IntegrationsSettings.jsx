@@ -294,6 +294,7 @@ export default function IntegrationsSettings() {
     display_name: '', api_url: '', sender_id: '', method: 'POST',
     auth_type: 'none', api_key: '', auth_header: 'X-API-Key',
     body_template: '{"to":"{phone}","text":"{message}","from":"{sender_id}"}',
+    balance_url: '', balance_field: '',
   });
   const [aiModels, setAiModels] = useState({});
   const [aiModelsLoading, setAiModelsLoading] = useState({});
@@ -321,12 +322,12 @@ export default function IntegrationsSettings() {
     e.preventDefault();
     try {
       setSaving(true);
-      const { api_url, sender_id, method, auth_type, api_key, auth_header, body_template, display_name } = newGateway;
+      const { api_url, sender_id, method, auth_type, api_key, auth_header, body_template, display_name, balance_url, balance_field } = newGateway;
       await axios.post(`${API_URL}/integrations`, {
         display_name,
         category: 'sms',
         is_active: true,
-        config_data: { api_url, sender_id, method, auth_type, api_key, auth_header, body_template },
+        config_data: { api_url, sender_id, method, auth_type, api_key, auth_header, body_template, balance_url, balance_field },
       });
       toast.success('SMS gateway added');
       setShowAddGateway(false);
@@ -1108,6 +1109,8 @@ export default function IntegrationsSettings() {
               ['sender_id', 'Sender ID'],
               ['api_key', 'API key / token'],
               ['body_template', 'POST body template (JSON)'],
+              ['balance_url', 'Balance check URL (optional)'],
+              ['balance_field', 'Balance JSON field (optional, e.g. data.balance)'],
             ].map(([key, label]) => (
               <div key={key}>
                 <label className="block text-xs font-medium text-gray-300 mb-1">{label}</label>

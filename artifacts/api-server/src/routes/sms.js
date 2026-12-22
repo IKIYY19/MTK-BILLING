@@ -269,13 +269,69 @@ router.get("/logs", async (req, res) => {
 // SETTINGS / BALANCE
 // ═══════════════════════════════════════
 router.get("/balance", async (req, res) => {
+  let primary = null;
   try {
     const at = await notificationService.getATService();
-    res.json(await at.checkBalance());
+    primary = await at.checkBalance();
+  } catch {
+    primary = null;
+  }
+  const gateways = await require("../services/customSmsGateway").listBalances();
+  res.json({
+    ...(primary || { balance: null, unit: "credits" }),
+    gateways,
+  });
+});
+
+// Send an M-Pesa STK push to the operator to top up SMS credits.
+router.post("/topup", messagingLimiter, async (req, res) => {
+  try {
+    const amount = Number(req.body?.amount);
+    if (!Number.isFinite(amount) || amount < 1) {
+      return res.status(400).json({ error: "Amount must be at least 1" });
+    }
+    const phone = String(req.body?.phone || process.env.SMS_TOPUP_PHONE || "").trim();
+    if (!phone) {
+      return res.status(400).json({ error: "Phone number is required for M-Pesa STK" });
+    }
+    const mpesa = await require("./payments").getMpesaService();
+    const result = await mpesa.stkPush(phone.replace(/[\s+]/g, ""), amount, "SMS-TOPUP", "SMS credits top-up");
+    if (!result.success) {
+      return res.status(502).json({ error: result.message || "STK push failed" });
+    }
+    await global.db.query(
+      `INSERT INTO sms_topups (amount, phone, checkout_request_id, status)
+       VALUES ($1, $2, $3, 'pending')`,
+      [amount, phone, result.checkoutRequestId],
+    );
+    res.json({ success: true, checkoutRequestId: result.checkoutRequestId, amount, phone });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
+
+router.get("/topups", async (req, res) => {
+  try {
+    const result = await global.db.query(
+      "SELECT * FROM sms_topups ORDER BY created_at DESC LIMIT 50",
+    );
+    res.json(result.rows);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+async function completeTopup(checkoutRequestId, mpesaReceipt) {
+  if (!checkoutRequestId || !global.dbAvailable || !global.db) {return false;}
+  const result = await global.db.query(
+    `UPDATE sms_topups SET status = 'completed', mpesa_receipt = $1, completed_at = NOW()
+     WHERE checkout_request_id = $2 AND status = 'pending' RETURNING id`,
+    [mpesaReceipt || null, checkoutRequestId],
+  );
+  return result.rows.length > 0;
+}
+
+module.exports.completeTopup = completeTopup;
 
 router.get("/settings", async (req, res) => {
   try {

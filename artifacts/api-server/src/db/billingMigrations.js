@@ -3,6 +3,18 @@
  */
 
 const billingMigrations = [
+  // M-Pesa top-ups for SMS credits.
+  `CREATE TABLE IF NOT EXISTS sms_topups (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    amount NUMERIC(12,2) NOT NULL,
+    phone VARCHAR(50) NOT NULL,
+    checkout_request_id VARCHAR(255) UNIQUE NOT NULL,
+    mpesa_receipt VARCHAR(255),
+    status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    completed_at TIMESTAMP
+  )`,
+
   // Portal brute-force protection.
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE customers ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP`,
