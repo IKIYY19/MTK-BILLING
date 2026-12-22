@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim
 
 ARG VITE_API_URL=/api
@@ -22,14 +23,17 @@ COPY lib/api-zod/package.json lib/api-zod/package.json
 COPY lib/db/package.json lib/db/package.json
 COPY scripts/package.json scripts/package.json
 
-RUN pnpm install --frozen-lockfile
+RUN --mount=type=cache,id=mtk-pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile --prefer-offline
 
 COPY . .
 
 # cache-bust: force frontend rebuild when source changes (2026-12-15 firmware UI)
 ARG FRONTEND_BUILD_REV=2
 
-RUN PORT=4173 BASE_PATH=/ pnpm --filter @workspace/mikrotik-billing run build
+RUN --mount=type=cache,id=mtk-vite-cache,target=/app/artifacts/mikrotik-billing/node_modules/.vite \
+    PORT=4173 BASE_PATH=/ NODE_OPTIONS=--max-old-space-size=1024 \
+    pnpm --filter @workspace/mikrotik-billing run build
 RUN mkdir -p public && cp -R artifacts/mikrotik-billing/dist/public/. public/
 
 ENV NODE_ENV=production
