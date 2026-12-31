@@ -369,6 +369,27 @@ router.get("/provision/callback/:token", async (req, res) => {
       .routerProvisioned(routerData.name, "auto-detect", "auto-detect")
       .catch(() => {});
 
+    // Auto-sync all subscriptions, payment wall and RADIUS users onto the
+    // freshly provisioned router so it comes up ready for customers.
+    (async () => {
+      try {
+        let connectionId = routerData.linked_mikrotik_connection_id;
+        if (!connectionId) {
+          const conn = await getDb().query(
+            "SELECT id FROM mikrotik_connections WHERE ip_address = $1 LIMIT 1",
+            [routerData.ip_address || ip],
+          );
+          connectionId = conn.rows[0]?.id;
+        }
+        if (connectionId) {
+          await require("../services/routerFullSync").fullSync(connectionId);
+          logger.info("[Provision] auto full-sync completed", { connectionId });
+        }
+      } catch (e) {
+        logger.warn("[Provision] auto full-sync failed", { error: e.message });
+      }
+    })();
+
     // Log callback
     await getDb().query(
       "INSERT INTO provision_logs (id, token, router_id, ip_address, user_agent, action, status, details) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",

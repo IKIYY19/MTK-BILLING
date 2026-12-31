@@ -3,7 +3,7 @@ import axios from "axios";
 import {
   Router, Copy, Check, Key, Terminal, Loader2, Shield, AlertCircle,
   Link2, Plug, Wifi, WifiOff, Activity, Server, Trash2, X,
-  Globe, RefreshCw, Lock, Download, Power, Users, FileText
+  Globe, RefreshCw, Lock, Download, Power, Users, FileText, CheckCircle
 } from "lucide-react";
 import { useToastStore } from "../stores/toastStore";
 import { getToken } from "../lib/auth";
@@ -90,6 +90,7 @@ export default function RoutersPage() {
   const [routerTools, setRouterTools] = useState(null);
   const [toolsLoading, setToolsLoading] = useState(false);
   const [diagModal, setDiagModal] = useState(null);
+  const [fullSyncing, setFullSyncing] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState(null);
   const [lastError, setLastError] = useState(null);
   const [watchAttempts, setWatchAttempts] = useState(0);
@@ -291,6 +292,21 @@ export default function RoutersPage() {
     } catch (e) {
       toast.error(e.response?.data?.error || "Delete failed");
     } finally { setDeleting(null); }
+  };
+
+  const runFullSync = async (router) => {
+    if (!window.confirm(`Push all subscriptions, payment wall and RADIUS users to "${router.name}"?`)) { return; }
+    setFullSyncing(router.id);
+    try {
+      const { data } = await axios.post(`${API}/mikrotik/${router.id}/full-sync`);
+      if (data.success) {
+        toast.success(`Full sync complete — ${data.synced} subscription(s)`);
+      } else {
+        toast.error('Full sync had errors', (data.failed || []).join('; '));
+      }
+    } catch (e) {
+      toast.error('Full sync failed', e.response?.data?.error || e.message);
+    } finally { setFullSyncing(null); }
   };
 
   const fetchDiag = async (router, tab) => {
@@ -963,6 +979,14 @@ export default function RoutersPage() {
                                 title="Health, IP pools and port stats"
                               >
                                 <Server className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => runFullSync(r)}
+                                disabled={fullSyncing === r.id}
+                                className="p-1.5 rounded-lg text-zinc-600 hover:text-blue-400 hover:bg-blue-500/10 transition-colors"
+                                title="Full sync (all subscriptions, payment wall, RADIUS)"
+                              >
+                                {fullSyncing === r.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
                               </button>
                             </>
                           )}

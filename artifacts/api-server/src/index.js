@@ -1022,6 +1022,13 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start subscription expiry scheduler", { error: e.message });
       }
+      // Detect and repair router/subscription drift
+      try {
+        require("./cron/routerDrift").startCron();
+        logger.info("Router drift reconciliation started");
+      } catch (e) {
+        logger.warn("Could not start router drift scheduler", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {

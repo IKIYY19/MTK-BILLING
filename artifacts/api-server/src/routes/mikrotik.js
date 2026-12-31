@@ -775,6 +775,17 @@ router.get('/:id/logs', requireRole(ROLES.ADMIN), async (req, res) => {
   }
 });
 
+// Push all subscriptions, payment wall and RADIUS users to the router.
+router.post('/:id/full-sync', requireRole(ROLES.ADMIN), async (req, res) => {
+  try {
+    const connectionId = await resolveConnectionId(req.params.id);
+    const result = await require('../services/routerFullSync').fullSync(connectionId);
+    res.json({ success: result.failed.length === 0, ...result });
+  } catch (error) {
+    res.status(502).json({ error: error.message });
+  }
+});
+
 // Router health / system resources.
 router.get('/:id/health', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
