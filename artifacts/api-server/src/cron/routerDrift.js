@@ -7,6 +7,7 @@ const { withSystemTenant } = require("../db/tenantScope");
 
 let started = false;
 let busy = false;
+const lastRepair = new Map();
 
 async function run() {
   if (busy || !global.dbAvailable || !global.db) {
@@ -64,6 +65,12 @@ async function run() {
         if (drift.length === 0) {
           continue;
         }
+        // Cooldown prevents repair loops if a router rejects a profile.
+        const now = Date.now();
+        if (now - (lastRepair.get(conn.id) || 0) < 60_000) {
+          continue;
+        }
+        lastRepair.set(conn.id, now);
         logger.warn("[RouterDrift] drift detected", {
           router: conn.name, drift,
         });
@@ -95,9 +102,9 @@ function startCron() {
     return false;
   }
   started = true;
-  setTimeout(() => run().catch(() => {}), 120_000).unref?.();
-  setInterval(() => run().catch(() => {}), 5 * 60 * 1000).unref?.();
-  logger.info("[RouterDrift] Scheduler enabled (5m)");
+  setTimeout(() => run().catch(() => {}), 3_000).unref?.();
+  setInterval(() => run().catch(() => {}), 10_000).unref?.();
+  logger.info("[RouterDrift] Scheduler enabled (10s)");
   return true;
 }
 
