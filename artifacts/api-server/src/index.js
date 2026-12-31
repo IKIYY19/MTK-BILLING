@@ -1029,6 +1029,20 @@ const startServer = async () => {
       } catch (e) {
         logger.warn("Could not start router drift scheduler", { error: e.message });
       }
+      // Active FreeRADIUS health probe
+      try {
+        require("./cron/radiusHealth").startCron();
+        logger.info("RADIUS health scheduler started");
+      } catch (e) {
+        logger.warn("Could not start RADIUS health scheduler", { error: e.message });
+      }
+      // Router resource and pool thresholds
+      try {
+        require("./cron/routerHealthThresholds").startCron();
+        logger.info("Router health thresholds started");
+      } catch (e) {
+        logger.warn("Could not start router health thresholds", { error: e.message });
+      }
 
       // Start configuration backup scheduler
       try {
