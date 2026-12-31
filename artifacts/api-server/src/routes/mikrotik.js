@@ -419,15 +419,18 @@ router.post('/push', async (req, res) => {
   }
 });
 
-// Delete connection
+// Delete connection (and all dependent records / alerts)
 router.delete('/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await db.query('DELETE FROM mikrotik_connections WHERE id = $1 RETURNING id', [id]);
-
-    if (result.rows.length === 0) {
+    const existing = await db.query('SELECT id, name, ip_address FROM mikrotik_connections WHERE id = $1', [id]);
+    if (existing.rows.length === 0) {
       return res.status(404).json({ error: 'Connection not found' });
     }
+    await require('../services/deleteCleanup').cleanupRouter(existing.rows[0]);
+    await db.query("UPDATE alerts SET status = 'resolved', resolved_at = NOW() WHERE status = 'open' AND connection_id = $1", [id]);
+    await db.query('DELETE FROM routers WHERE linked_mikrotik_connection_id = $1', [id]);
+    await db.query('DELETE FROM mikrotik_connections WHERE id = $1', [id]);
 
     res.json({ message: 'Connection deleted successfully' });
   } catch (error) {

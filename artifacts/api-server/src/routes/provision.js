@@ -2381,15 +2381,20 @@ router.delete("/v1/:slug/routers/:id", async (req, res) => {
     const router = await db.query("SELECT id, linked_mikrotik_connection_id FROM routers WHERE id = $1 AND tenant_id = $2", [id, tenant.id]);
     if (router.rows.length === 0) {return res.status(404).json({ error: "Router not found" });}
 
-    // Delete associated mikrotik_connection if it exists
+    // Delete associated mikrotik_connection and its alerts if it exists
     if (router.rows[0].linked_mikrotik_connection_id) {
       try {
-        await db.query("DELETE FROM mikrotik_connections WHERE id = $1", [router.rows[0].linked_mikrotik_connection_id]);
+        const cid = router.rows[0].linked_mikrotik_connection_id;
+        const conn = await db.query("SELECT id, name, ip_address FROM mikrotik_connections WHERE id = $1", [cid]);
+        await require("../services/deleteCleanup").cleanupRouter(conn.rows[0]);
+        await db.query("UPDATE alerts SET status = 'resolved', resolved_at = NOW() WHERE status = 'open' AND connection_id = $1", [cid]);
+        await db.query("DELETE FROM mikrotik_connections WHERE id = $1", [cid]);
       } catch (e) { /* non-fatal */ }
     }
 
-    // Delete provision_logs and the router itself
+    // Delete all provision artifacts and the router itself
     await db.query("DELETE FROM provision_logs WHERE router_id = $1", [id]);
+    await db.query("DELETE FROM provision_events WHERE router_id = $1", [id]);
     await db.query("DELETE FROM routers WHERE id = $1", [id]);
 
     res.json({ success: true, message: "Router removed" });

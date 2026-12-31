@@ -139,6 +139,22 @@ const customers = {
   async delete(id, userId = null) {
     const existing = await this.findById(id);
     if (!existing) {return null;}
+    let pppoeNames = [];
+    try {
+      const subs = await db.query(
+        "SELECT pppoe_username FROM subscriptions WHERE customer_id = $1 AND pppoe_username IS NOT NULL",
+        [id],
+      );
+      pppoeNames = subs.rows.map((r) => r.pppoe_username);
+    } catch {}
+    try {
+      await require("../services/deleteCleanup").cleanupCustomer(id, pppoeNames);
+    } catch {}
+    await db.query("DELETE FROM invoices WHERE customer_id = $1", [id]);
+    await db.query("DELETE FROM payments WHERE customer_id = $1", [id]);
+    await db.query("DELETE FROM customer_credits WHERE customer_id = $1", [id]);
+    await db.query("DELETE FROM customer_credit_transactions WHERE customer_id = $1", [id]);
+    await db.query("DELETE FROM subscriptions WHERE customer_id = $1", [id]);
     await db.query("DELETE FROM customers WHERE id = $1", [id]);
     if (userId)
       {await audit.log(userId, "delete", "customer", id, existing, null);}
