@@ -162,6 +162,7 @@ export function AuditLogs() {
   const [loading, setLoading] = useState(true);
   const [expandedRows, setExpandedRows] = useState({});
   const [selectedIds, setSelectedIds] = useState([]);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
   const toast = useToast();
 
   // Filters
@@ -211,14 +212,6 @@ export function AuditLogs() {
     return () => window.clearInterval(interval);
   }, [fetchLogs]);
 
-  useEffect(() => {
-    setSelectedIds((previous) => {
-      const available = new Set(logs.map((log) => log.id));
-      const next = previous.filter((id) => available.has(id));
-      return next.length === previous.length ? previous : next;
-    });
-  }, [logs]);
-
   const toggleRow = (id) => {
     setExpandedRows((prev) => ({ ...prev, [id]: !prev[id] }));
   };
@@ -228,24 +221,49 @@ export function AuditLogs() {
     visibleIds.every((id) => selectedIds.includes(id));
 
   const toggleLog = (id) => {
+    if (selectAllMatching) {
+      setSelectAllMatching(false);
+      setSelectedIds(visibleIds.filter((visible) => visible !== id));
+      return;
+    }
     setSelectedIds((previous) => previous.includes(id)
       ? previous.filter((selected) => selected !== id)
       : [...previous, id]);
   };
 
+  const toggleAllMatching = () => {
+    if (selectAllMatching || selectedIds.length === total && total > 0) {
+      setSelectAllMatching(false);
+      setSelectedIds([]);
+    } else {
+      setSelectAllMatching(true);
+      setSelectedIds(visibleIds);
+    }
+  };
+
   const toggleAllVisible = () => {
+    if (selectAllMatching) {
+      setSelectAllMatching(false);
+      setSelectedIds((previous) => previous.filter((id) => !visibleIds.includes(id)));
+      return;
+    }
     setSelectedIds((previous) => allVisibleSelected
       ? previous.filter((id) => !visibleIds.includes(id))
       : [...new Set([...previous, ...visibleIds])]);
   };
 
-  const deleteLogs = async (ids) => {
-    if (!ids.length) {return;}
-    if (!window.confirm(`Delete ${ids.length} audit log entr${ids.length === 1 ? "y" : "ies"}? This cannot be undone.`)) {return;}
+  const deleteLogs = async (ids, deleteAllMatching = false) => {
+    const count = deleteAllMatching ? total : ids.length;
+    if (!count) {return;}
+    if (!window.confirm(`Delete ${count} audit log entr${count === 1 ? "y" : "ies"}? This cannot be undone.`)) {return;}
     try {
-      const { data } = await axios.post(`${API}/audit/logs/bulk-delete`, { ids });
-      toast.success("Logs deleted", `${data.deleted} entr${data.deleted === 1 ? "y" : "ies"} removed`);
-      setSelectedIds((previous) => previous.filter((id) => !ids.includes(id)));
+      const payload = deleteAllMatching
+        ? { deleteAll: true, filters: { action: actionFilter, entity_type: entityTypeFilter, search: searchText } }
+        : { ids };
+      const { data } = await axios.post(`${API}/audit/logs/bulk-delete`, payload);
+      toast.success("Logs deleted", `${data.deleted ?? count} entr${data.deleted === 1 ? "y" : "ies"} removed`);
+      setSelectedIds([]);
+      setSelectAllMatching(false);
       fetchLogs();
     } catch (e) {
       toast.error("Delete failed", e.response?.data?.error || e.message);
@@ -404,26 +422,32 @@ export function AuditLogs() {
         <p className="text-xs text-zinc-500">
           {total.toLocaleString()} log{total !== 1 ? "s" : ""} found
         </p>
-        {logs.length > 0 && (
+        {total > 0 && (
           <button
-            onClick={() => deleteLogs(visibleIds)}
+            onClick={() => deleteLogs(visibleIds, true)}
             className="text-xs text-rose-400 hover:text-rose-300"
           >
-            Clear all shown
+            Clear all {total.toLocaleString()}
           </button>
         )}
       </div>
 
-      {selectedIds.length > 0 && (
+      {total > 0 && (
         <div className="flex flex-wrap items-center gap-3 mb-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-4 py-2.5">
-          <span className="text-xs text-zinc-300">{selectedIds.length} selected</span>
-          <button onClick={toggleAllVisible} className="text-xs text-cyan-400">
-            {allVisibleSelected ? "Deselect all shown" : `Select all shown (${visibleIds.length})`}
+          <span className="text-xs text-zinc-300">
+            {selectAllMatching ? `${total.toLocaleString()} selected (all matching)` : `${selectedIds.length} selected`}
+          </span>
+          <button onClick={toggleAllMatching} className="text-xs text-cyan-400">
+            {selectAllMatching ? "Deselect All" : `Select All (${total.toLocaleString()})`}
           </button>
-          <button onClick={() => setSelectedIds([])} className="text-xs text-zinc-400">Clear selection</button>
+          <button onClick={toggleAllVisible} className="text-xs text-cyan-400/80">
+            {allVisibleSelected && !selectAllMatching ? "Deselect this page" : `Select this page (${visibleIds.length})`}
+          </button>
+          <button onClick={() => { setSelectedIds([]); setSelectAllMatching(false); }} className="text-xs text-zinc-400">Clear selection</button>
           <button
-            onClick={() => deleteLogs(selectedIds)}
-            className="text-xs text-rose-400 hover:text-rose-300"
+            onClick={() => deleteLogs(selectedIds, selectAllMatching)}
+            disabled={selectedIds.length === 0 && !selectAllMatching}
+            className="text-xs text-rose-400 hover:text-rose-300 disabled:opacity-40"
           >
             Delete selected
           </button>
@@ -463,8 +487,8 @@ export function AuditLogs() {
                     <th className="text-left py-3 px-4">
                       <input
                         type="checkbox"
-                        aria-label="Select all shown logs"
-                        checked={allVisibleSelected}
+                        aria-label="Select all logs"
+                        checked={selectAllMatching || allVisibleSelected}
                         onChange={toggleAllVisible}
                         className="h-4 w-4 accent-emerald-500 cursor-pointer"
                       />

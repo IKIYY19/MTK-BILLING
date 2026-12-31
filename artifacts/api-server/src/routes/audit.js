@@ -9,33 +9,75 @@ const { getDb } = require("../db");
 const { getTenantId } = require("../db/tenantScope");
 const router = express.Router();
 
-// Delete selected audit entries from both audit tables
+// Delete selected audit entries (or all entries matching current filters)
+// from both audit tables, with no artificial batch cap.
 router.post("/logs/bulk-delete", async (req, res) => {
   try {
+    const deleteAll = req.body?.deleteAll === true;
+    const filters = req.body?.filters || {};
     const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
-    if (!ids.length) {return res.status(400).json({ error: "No logs selected" });}
-    if (ids.length > 200) {return res.status(400).json({ error: "Select at most 200 entries at a time" });}
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const valid = [...new Set(ids.filter((id) => typeof id === "string" && uuid.test(id)))];
-    if (!valid.length) {return res.status(400).json({ error: "Invalid log IDs" });}
+    if (!deleteAll && !valid.length) {
+      return res.status(400).json({ error: "No logs selected" });
+    }
 
     if (!global.dbAvailable || !global.db) {
       const memory = require("../db/memory")._getStore();
       const before = (memory.audit_logs || []).length;
-      memory.audit_logs = (memory.audit_logs || []).filter((log) => !valid.includes(log.id));
+      memory.audit_logs = (memory.audit_logs || []).filter((log) => {
+        if (!deleteAll) {return !valid.includes(log.id);}
+        if (filters.action && log.action !== filters.action) {return true;}
+        if (filters.entity_type && log.entity_type !== filters.entity_type) {return true;}
+        if (filters.search && !JSON.stringify(log).toLowerCase().includes(String(filters.search).toLowerCase())) {return true;}
+        return false;
+      });
       return res.json({ success: true, deleted: before - memory.audit_logs.length });
     }
 
     const tenantId = getTenantId();
+    const db = getDb();
+    const tableCheck = await db.query(`
+      SELECT table_name FROM information_schema.tables
+      WHERE table_schema = 'public' AND table_name IN ('audit_logs', 'billing_audit_logs')
+    `);
+    const columns = await db.query(`
+      SELECT table_name, column_name FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name IN ('audit_logs', 'billing_audit_logs')
+    `);
+    const colsByTable = {};
+    for (const row of columns.rows) {
+      (colsByTable[row.table_name] ||= new Set()).add(row.column_name);
+    }
     let deleted = 0;
-    for (const table of ["audit_logs", "billing_audit_logs"]) {
-      const params = [...valid];
-      let where = `id IN (${valid.map((_, i) => `$${i + 1}`).join(", ")})`;
-      if (tenantId) {
-        params.push(tenantId);
-        where += ` AND tenant_id = $${params.length}`;
+    for (const { table_name: table } of tableCheck.rows) {
+      const cols = colsByTable[table] || new Set();
+      const params = [];
+      const conds = [];
+      if (!deleteAll) {
+        params.push(valid);
+        conds.push(`id = ANY($${params.length}::uuid[])`);
+      } else {
+        if (filters.action?.trim()) {
+          params.push(filters.action.trim());
+          conds.push(`action = $${params.length}`);
+        }
+        if (filters.entity_type?.trim()) {
+          params.push(filters.entity_type.trim());
+          conds.push(`entity_type = $${params.length}`);
+        }
+        if (filters.search?.trim()) {
+          params.push(`%${filters.search.trim()}%`);
+          const nameSql = cols.has("user_name") ? "COALESCE(user_name, '')" : "''";
+          conds.push(`(action ILIKE $${params.length} OR entity_type ILIKE $${params.length} OR ${nameSql} ILIKE $${params.length})`);
+        }
       }
-      const result = await getDb().query(`DELETE FROM ${table} WHERE ${where}`, params);
+      if (tenantId && cols.has("tenant_id")) {
+        params.push(tenantId);
+        conds.push(`tenant_id = $${params.length}`);
+      }
+      const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
+      const result = await db.query(`DELETE FROM ${table} ${where}`, params);
       deleted += result.rowCount || 0;
     }
     res.json({ success: true, deleted });

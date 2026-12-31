@@ -68,7 +68,7 @@ export function Alerts() {
     if (!silent) {setLoading(true);}
     try {
       const { data } = await axios.get(`${API}/mikrotik/alerts/all`, {
-        params: { limit: 200 },
+        params: { limit: 10000 },
       });
       setAlerts(Array.isArray(data) ? data : []);
       setLastUpdated(new Date());
@@ -143,15 +143,26 @@ export function Alerts() {
     );
   };
 
-  const deleteAlerts = async (ids) => {
-    if (!ids.length) {return;}
+  const deleteAlerts = async (ids, deleteAllMatching = false) => {
+    const count = deleteAllMatching ? filteredIds.length : ids.length;
+    if (!count) {return;}
     if (!window.confirm(
-      `Delete ${ids.length} alert${ids.length === 1 ? '' : 's'}? This cannot be undone.`,
+      `Delete ${count} alert${count === 1 ? '' : 's'}? This cannot be undone.`,
     )) {return;}
     try {
-      const { data } = await axios.post(`${API}/mikrotik/alerts/bulk-delete`, { ids });
-      info('Deleted', `${data.deleted ?? ids.length} alert(s) removed`);
-      setSelectedIds((previous) => previous.filter((id) => !ids.includes(id)));
+      const payload = deleteAllMatching
+        ? {
+            deleteAll: true,
+            filters: { status: statusFilter, severity: severityFilter, type: typeFilter, search },
+          }
+        : { ids };
+      const { data } = await axios.post(`${API}/mikrotik/alerts/bulk-delete`, payload);
+      info('Deleted', `${data.deleted ?? count} alert(s) removed`);
+      setSelectedIds((previous) =>
+        deleteAllMatching
+          ? previous.filter((id) => !filteredIds.includes(id))
+          : previous.filter((id) => !ids.includes(id)),
+      );
       fetchAlerts(true);
     } catch (requestError) {
       toastError('Error', requestError.response?.data?.error || 'Could not delete alerts');
@@ -240,7 +251,7 @@ export function Alerts() {
         </div>
         <span className="text-xs text-zinc-500">{filtered.length} of {alerts.length}</span>
         <button
-          onClick={() => deleteAlerts(filteredIds)}
+          onClick={() => deleteAlerts(filteredIds, true)}
           disabled={filteredIds.length === 0}
           className="btn-ghost text-xs flex items-center gap-2 disabled:opacity-40"
           title="Delete every alert matching the current filters"
@@ -249,18 +260,19 @@ export function Alerts() {
         </button>
       </div>
 
-      {selectedIds.length > 0 && (
+      {filteredIds.length > 0 && (
         <div className="relative glass rounded-xl p-3 flex flex-wrap items-center gap-3 border border-emerald-500/30">
           <span className="text-sm text-zinc-200">{selectedIds.length} selected</span>
           <button onClick={toggleAllFiltered} className="btn-ghost text-xs">
-            {allFilteredSelected ? 'Deselect all shown' : `Select all shown (${filteredIds.length})`}
+            {allFilteredSelected ? 'Deselect All' : `Select All (${filteredIds.length})`}
           </button>
           <button onClick={() => setSelectedIds([])} className="btn-ghost text-xs">
             Clear selection
           </button>
           <button
             onClick={() => deleteAlerts(selectedIds)}
-            className="btn-ghost text-xs flex items-center gap-2 text-rose-400 hover:text-rose-300"
+            disabled={selectedIds.length === 0}
+            className="btn-ghost text-xs flex items-center gap-2 text-rose-400 hover:text-rose-300 disabled:opacity-40"
           >
             <Trash2 className="w-4 h-4" /> Delete selected
           </button>
@@ -275,7 +287,7 @@ export function Alerts() {
                 <th className="w-10">
                   <input
                     type="checkbox"
-                    aria-label="Select all shown alerts"
+                    aria-label="Select All alerts"
                     checked={allFilteredSelected}
                     onChange={toggleAllFiltered}
                     disabled={filteredIds.length === 0}
