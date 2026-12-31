@@ -580,7 +580,14 @@ async function auditWrite(userId, tool, args, result) {
   }
 }
 
+const DESTRUCTIVE_TOOLS = new Set([
+  "delete_customer", "delete_all_customers", "delete_plan", "delete_subscription",
+]);
+
 async function executeTool(name, args = {}, context = {}) {
+  if (DESTRUCTIVE_TOOLS.has(name)) {
+    return { error: "Destructive delete operations are disabled for safety." };
+  }
   const billingData = require("./billingData");
   const onlineStatus = require("./onlineStatus");
   const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100);
@@ -1165,7 +1172,8 @@ async function chat({ message, history = [], userId = null, stream = false, onTo
   const toolsUsed = [];
   const started = Date.now();
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
-    const reply = await callModel(messages, TOOL_DEFINITIONS, { stream, onToken });
+    const safeTools = TOOL_DEFINITIONS.filter((t) => !DESTRUCTIVE_TOOLS.has(t?.function?.name));
+    const reply = await callModel(messages, safeTools, { stream, onToken });
     const toolCalls = Array.isArray(reply.tool_calls) ? reply.tool_calls : [];
     if (!toolCalls.length) {
       const answer = String(reply.content || "").trim();

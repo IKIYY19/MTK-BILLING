@@ -365,6 +365,30 @@ async function deletePlan(id) {
   return normalizePlan(await backend.deletePlan(id));
 }
 
+async function attachPlans(rows) {
+  if (!rows.length || !global.dbAvailable || !global.db) {return rows;}
+  try {
+    const plans = await global.db.query("SELECT * FROM service_plans");
+    const byId = new Map(plans.rows.map((p) => [p.id, p]));
+    return rows.map((row) => {
+      const real = row.plan_id ? byId.get(row.plan_id) : null;
+      if (!real) {return row;}
+      const normalized = normalizePlan(real);
+      // Only override when speeds are missing — joined plan data wins.
+      return {
+        ...row,
+        plan: {
+          ...normalized,
+          speed_up: normalized.speed_up || row.plan?.speed_up || "",
+          speed_down: normalized.speed_down || row.plan?.speed_down || "",
+        },
+      };
+    });
+  } catch {
+    return rows;
+  }
+}
+
 async function listSubscriptions() {
   if (usesRepositoryBackend()) {
     const backend = getBackend();
@@ -372,7 +396,7 @@ async function listSubscriptions() {
       page: 1,
       limit: MAX_LIST_LIMIT,
     });
-    return data.map(normalizeSubscription);
+    return attachPlans(data.map(normalizeSubscription));
   }
 
   const store = getStore();
@@ -396,7 +420,8 @@ async function listSubscriptions() {
 async function getSubscriptionById(id) {
   if (usesRepositoryBackend()) {
     const backend = getBackend();
-    return normalizeSubscription(await backend.subscriptions.findById(id));
+    const rows = await attachPlans([normalizeSubscription(await backend.subscriptions.findById(id))]);
+    return rows[0] || null;
   }
 
   const subscriptions = await listSubscriptions();
