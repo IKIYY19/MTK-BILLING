@@ -115,7 +115,20 @@ function interfaceDetectionLines() {
 }
 
 
-function configurationLines({ routerIdentity, radiusServer, radiusSecret }) {
+function resolveRadiusAddress(baseUrl, radiusServer) {
+  const ipRe = /^\d{1,3}(\.\d{1,3}){3}$/;
+  if (ipRe.test(String(radiusServer || "").trim())) {return String(radiusServer).trim();}
+  // Docker service names ("radius") cannot be resolved by an external router.
+  // Prefer the API host IP (works for LAN installs), then an explicit override.
+  try {
+    const host = new URL(baseUrl).hostname;
+    if (ipRe.test(host)) {return host;}
+  } catch {}
+  return process.env.RADIUS_SERVER_IP || "";
+}
+
+function configurationLines({ routerIdentity, radiusServer, radiusSecret, baseUrl }) {
+  const radiusAddress = resolveRadiusAddress(baseUrl, radiusServer) || radiusServer;
   return [
     ...interfaceDetectionLines(),
     "# ── System Identity ──",
@@ -136,8 +149,8 @@ function configurationLines({ routerIdentity, radiusServer, radiusSecret }) {
     ':put "[Setup] NTP configured"',
     "",
     "# ── RADIUS ──",
-    `:do { /radius add address=${esc(radiusServer)} secret="${esc(radiusSecret)}" service=ppp,hotspot timeout=300ms comment="ISP RADIUS" disabled=no } on-error={}`,
-    ':put "[Setup] RADIUS configured"',
+    `:do { /radius add address=${esc(radiusAddress)} secret="${esc(radiusSecret)}" service=ppp,hotspot timeout=300ms comment="ISP RADIUS" disabled=no; /ppp aaa set use-radius=yes accounting=yes } on-error={}`,
+    `:put "[Setup] RADIUS configured (${esc(radiusAddress)})"`,
     "",
     "# ── PPPoE Server ──",
     ':do { :if ([:len [/interface pppoe-server server find]] = 0) do={ /interface pppoe-server server add service-name=pppoe-internet interface=$lanPort authentication=pap,chap,mschap1,mschap2 one-session-per-host=yes disabled=no } } on-error={}',
@@ -359,7 +372,7 @@ function buildInstallScript(config) {
   lines.push("");
 
   // Configuration
-  lines.push(...configurationLines({ baseUrl, radiusServer, radiusSecret, routerIdentity, fetchMode, certFlag }));
+  lines.push(...configurationLines({ baseUrl, radiusServer: resolveRadiusAddress(baseUrl, radiusServer) || radiusServer, radiusSecret, routerIdentity, fetchMode, certFlag }));
   lines.push("");
 
   // Firewall
