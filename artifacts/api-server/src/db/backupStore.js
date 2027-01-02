@@ -129,7 +129,7 @@ async function runBackup(scheduleId) {
     if (remoteFile) {
       try {
         const routerConnectionManager = require('../services/routerConnectionManager');
-        await routerConnectionManager.executeCommand(schedule.ip_address, '/file/remove', {
+        await routerConnectionManager.executeCommand(device, '/file/remove', {
           numbers: remoteFile,
         });
       } catch {}
