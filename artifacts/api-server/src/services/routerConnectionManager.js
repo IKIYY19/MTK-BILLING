@@ -321,9 +321,10 @@ class RouterConnectionManager {
     }
   }
 
-  // Print command shorthand
+  // Print command shorthand. Accepts either "a,b" or ".proplist=a,b".
   async print(routerIdOrConfig, path, proplist = null) {
-    const args = proplist ? { ".proplist": proplist } : {};
+    const clean = proplist ? String(proplist).replace(/^\s*\.proplist\s*=\s*/, "") : "";
+    const args = clean ? { ".proplist": clean } : {};
     const result = await this.executeCommand(routerIdOrConfig, `${path}/print`, args);
     return Array.isArray(result) ? result : [];
   }

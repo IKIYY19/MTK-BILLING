@@ -1055,8 +1055,11 @@ async function routerScript(id, script, name) {
 
 async function readFirmware(id) {
   const manager = require('../services/routerConnectionManager');
-  const safePrint = (path, props) =>
-    manager.print(id, path, props).catch(() => []);
+  const errors = [];
+  const safePrint = async (path, props) => {
+    try {return await manager.print(id, path, props);}
+    catch (error) {errors.push(`${path}: ${error.message}`); return [];}
+  };
 
   const [resource, routerboard, packages, update] = await Promise.all([
     safePrint('/system/resource', '.proplist=version,board-name,model,uptime,architecture-name,free-hdd-space,total-hdd-space'),
@@ -1070,6 +1073,7 @@ async function readFirmware(id) {
     routerboard: routerboard[0] || null,
     packages,
     update: update[0] || null,
+    ...(errors.length ? { errors } : {}),
   };
 }
 
