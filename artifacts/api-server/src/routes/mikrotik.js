@@ -1123,8 +1123,26 @@ router.get('/:id/firmware', requireRole(ROLES.ADMIN), async (req, res) => {
 
 router.post('/:id/firmware/check', requireRole(ROLES.ADMIN), async (req, res) => {
   try {
+    const before = await readFirmware(req.params.id);
+    const freeBytes = Number(before.resource?.['free-hdd-space'] || 0);
+    // /system package update check downloads .npk packages into /downloads;
+    // on small-flash boards that can fill the router and break config writes.
+    if (freeBytes > 0 && freeBytes < 12 * 1024 * 1024) {
+      return res.json({
+        success: true,
+        skipped: true,
+        message: `Update check skipped to protect flash: only ${(freeBytes / 1048576).toFixed(1)} MiB free. Showing cached version info.`,
+        ...before,
+      });
+    }
     await routerScript(req.params.id, '/system package update check', `fw-check-${Date.now()}`);
     await new Promise((resolve) => setTimeout(resolve, 6000));
+    // Remove downloaded .npk packages so repeated checks don't consume flash.
+    await routerScript(
+      req.params.id,
+      '/file remove [find name~"\\.npk$"]',
+      `fw-cleanup-${Date.now()}`,
+    ).catch(() => {});
     const firmware = await readFirmware(req.params.id);
     res.json({ success: true, ...firmware });
   } catch (error) {
