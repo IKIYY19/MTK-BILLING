@@ -103,13 +103,13 @@ function wanDetectionLines(prefix = "[Setup]") {
 
 function interfaceDetectionLines() {
   return [
-    "# ── Interface detection ──",
+    "# ── Interface detection (never put LAN services on WAN) ──",
     ':local lanPort ""',
     ':local bridgePorts [/interface bridge find running=yes]',
-    ':if ([:len $bridgePorts] > 0) do={ :set lanPort [/interface bridge get ($bridgePorts->0) name] }',
-    ':if ([:len $lanPort] = 0) do={ :local ethernetPorts [/interface ethernet find running=yes]; :if ([:len $ethernetPorts] > 0) do={ :set lanPort [/interface ethernet get ($ethernetPorts->0) name] } }',
+    ':foreach b in=$bridgePorts do={ :if ([:len $lanPort] = 0 && [/interface bridge get $b name] != $wanPort) do={ :set lanPort [/interface bridge get $b name] } }',
+    ':if ([:len $lanPort] = 0) do={ :local ethernetPorts [/interface ethernet find running=yes]; :foreach e in=$ethernetPorts do={ :local en [/interface ethernet get $e name]; :if ([:len $lanPort] = 0 && $en != $wanPort && $en != "ether1") do={ :set lanPort $en } } }',
     ':if ([:len $lanPort] = 0) do={ :set lanPort "bridge1" }',
-    ':put ("[Setup] LAN interface: " . $lanPort)',
+    ':put ("[Setup] LAN interface: " . $lanPort . " (WAN: " . $wanPort . ")")',
     "",
   ];
 }
@@ -144,10 +144,10 @@ function configurationLines({ routerIdentity, radiusServer, radiusSecret }) {
 
     ':put "[Setup] PPPoE server ready"',
     "",
-    "# ── Hotspot Server ──",
-    ':do { :if ([:len [/ip hotspot find]] = 0) do={ /ip hotspot add interface=$lanPort disabled=no } } on-error={}',
+    "# ── Hotspot disabled (PPPoE ISP: hotspot can block management traffic) ──",
+    ':do { /ip hotspot disable [find] } on-error={}',
 
-    ':put "[Setup] Hotspot server ready"',
+    ':put "[Setup] Hotspot disabled"',
     "",
   ];
 }
