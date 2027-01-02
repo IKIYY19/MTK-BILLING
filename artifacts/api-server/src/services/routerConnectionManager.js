@@ -173,6 +173,20 @@ class RouterConnectionManager {
       .map(([key, value]) => `=${key}=${value}`);
   }
 
+  // node-routeros expects object-form attributes; passing pre-flattened arrays
+  // can hang certain RouterOS 7.x builds on /system/resource/print.
+  toApiObject(args) {
+    if (!args) {return {};}
+    if (!Array.isArray(args)) {return args;}
+    const obj = {};
+    for (const item of args) {
+      const s = String(item).replace(/^=/, "");
+      const idx = s.indexOf("=");
+      if (idx > 0) {obj[s.slice(0, idx)] = s.slice(idx + 1);}
+    }
+    return obj;
+  }
+
   // Create and connect a node-routeros API client for a router config
   async createApiClient(config) {
     const { RouterOSAPI } = require("node-routeros");
@@ -281,7 +295,7 @@ class RouterConnectionManager {
         try {
           connObj = await this.getOrCreateConnection(routerIdOrConfig);
           const result = await withTimeout(
-            connObj.api.write(command, this.toApiParams(args)),
+            connObj.api.write(command, this.toApiObject(args)),
             commandTimeout,
             `MikroTik command ${command} timed out`,
           );
@@ -392,11 +406,11 @@ class RouterConnectionManager {
     try {
       const addResult = await connObj.api.write(
         "/system/script/add",
-        this.toApiParams({
+        {
           name,
           source: String(script),
           comment: "MikroTik Billing remote deployment",
-        }),
+        },
       );
 
       const addRow = Array.isArray(addResult) ? addResult[0] : addResult;
@@ -405,7 +419,7 @@ class RouterConnectionManager {
 
       await connObj.api.write(
         "/system/script/run",
-        this.toApiParams({ number: runTarget }),
+        { number: runTarget },
       );
       connObj.lastUsed = Date.now();
 
@@ -421,7 +435,7 @@ class RouterConnectionManager {
         try {
           await connObj.api.write(
             "/system/script/remove",
-            this.toApiParams({ number: scriptId || name }),
+            { number: scriptId || name },
           );
         } catch (cleanupError) {
           logger.warn(
