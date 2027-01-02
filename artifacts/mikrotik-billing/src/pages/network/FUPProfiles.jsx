@@ -292,14 +292,41 @@ export function FUPProfiles() {
               <div className="fup-field-row">
                 <label className="fup-field">
                   <span>Data allowance</span>
-                  <input type="number" min="1" step="1" value={form.data_limit} onChange={(e) => setForm({ ...form, data_limit: e.target.value })} placeholder="200" required />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="fup-allowance-input"
+                    value={form.data_limit}
+                    onChange={(e) => setForm({ ...form, data_limit: e.target.value.replace(/[^\d]/g, '') })}
+                    placeholder="200"
+                    required
+                  />
                 </label>
                 <label className="fup-field fup-field--unit">
                   <span>Unit</span>
-                  <select value={form.data_limit_unit} onChange={(e) => setForm({ ...form, data_limit_unit: e.target.value })}>
+                  <select className="fup-unit-select" value={form.data_limit_unit} onChange={(e) => setForm({ ...form, data_limit_unit: e.target.value })}>
                     <option value="MB">MB</option><option value="GB">GB</option><option value="TB">TB</option>
                   </select>
                 </label>
+              </div>
+              <div className="fup-allowance-preview">
+                <span>Allowance:</span>
+                <strong>{form.data_limit || '—'} {form.data_limit_unit}</strong>
+                <div className="fup-allowance-presets">
+                  {[5, 20, 50, 100, 200].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      className={String(form.data_limit) === String(n) ? 'is-active' : ''}
+                      onClick={() => setForm({ ...form, data_limit: String(n) })}
+                    >
+                      {n} {form.data_limit_unit}
+                    </button>
+                  ))}
+                </div>
               </div>
               <label className="fup-field">
                 <span>Reset period</span>
@@ -309,7 +336,27 @@ export function FUPProfiles() {
               </label>
               <label className="fup-field">
                 <span>Throttle speed</span>
-                <input value={form.throttle_speed} onChange={(e) => setForm({ ...form, throttle_speed: e.target.value })} placeholder="e.g. 1M/1M or 512k" />
+                <input
+                  className="fup-throttle-input"
+                  type="text"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={form.throttle_speed}
+                  onChange={(e) => setForm({ ...form, throttle_speed: e.target.value })}
+                  placeholder="e.g. 1M/1M or 512k"
+                />
+                <div className="fup-allowance-presets">
+                  {['512k/512k', '1M/1M', '2M/2M', '5M/5M'].map((speed) => (
+                    <button
+                      key={speed}
+                      type="button"
+                      className={form.throttle_speed === speed ? 'is-active' : ''}
+                      onClick={() => setForm({ ...form, throttle_speed: speed })}
+                    >
+                      {speed}
+                    </button>
+                  ))}
+                </div>
                 <small>Applied to subscribers once they pass the allowance.</small>
               </label>
               <label className="fup-field">
