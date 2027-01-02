@@ -323,7 +323,12 @@ class RouterConnectionManager {
 
   // Print command shorthand. Accepts either "a,b" or ".proplist=a,b".
   async print(routerIdOrConfig, path, proplist = null) {
-    const clean = proplist ? String(proplist).replace(/^\s*\.proplist\s*=\s*/, "") : "";
+    let clean = proplist ? String(proplist).replace(/^\s*\.proplist\s*=\s*/, "") : "";
+    // /system/resource is a singleton with no .id; asking for it makes some
+    // RouterOS 7.x builds (notably smips) hang on /system/resource/print.
+    if (clean && path === "/system/resource") {
+      clean = clean.split(",").map((p) => p.trim()).filter((p) => p && p !== ".id").join(",");
+    }
     const args = clean ? { ".proplist": clean } : {};
     const result = await this.executeCommand(routerIdOrConfig, `${path}/print`, args);
     return Array.isArray(result) ? result : [];
