@@ -8,6 +8,7 @@ const { withSystemTenant } = require("../db/tenantScope");
 let started = false;
 let busy = false;
 const lastRepair = new Map();
+const backoffUntil = new Map();
 
 async function run() {
   if (busy || !global.dbAvailable || !global.db) {
@@ -29,6 +30,7 @@ async function run() {
       const subs = await billing.listSubscriptions();
 
       for (const conn of connections.rows) {
+        if ((backoffUntil.get(conn.id) || 0) > Date.now()) {continue;}
         checked += 1;
         const target = subs.filter(
           (s) => s.mikrotik_connection_id === conn.id && s.pppoe_username,
@@ -41,7 +43,8 @@ async function run() {
           secrets = await manager.print(conn.id, "/ppp/secret",
             ".proplist=name,profile,disabled");
         } catch {
-          // Router offline — reachability alerts cover this.
+          // Router offline or saturated — back off to avoid hammering it.
+          backoffUntil.set(conn.id, Date.now() + 60_000);
           continue;
         }
         const byName = new Map(secrets.map((s) => [s.name, s]));

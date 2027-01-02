@@ -1,7 +1,7 @@
 const logger = require("../utils/logger");
 
-const COMMAND_TIMEOUT_MS = 12000;
-const CONNECT_TIMEOUT_MS = 10000;
+const COMMAND_TIMEOUT_MS = 25000;
+const CONNECT_TIMEOUT_MS = 15000;
 
 // node-routeros 1.6.9 throws on RouterOS' `!empty` reply (an empty print
 // result). Complete those commands with an empty array instead of crashing.
@@ -187,7 +187,7 @@ class RouterConnectionManager {
       user: effectiveConfig.username,
       password,
       port,
-      timeout: 8, // seconds
+      timeout: 20, // seconds (slow smips routers under load)
       // RouterOS routers typically use self-signed certs for api-ssl
       tls: isSSL ? { rejectUnauthorized: false } : undefined,
     });
