@@ -543,7 +543,18 @@ async function assignPaymentWallSecret(subscription) {
     subscription.pppoe_username,
   );
   if (!existing) {
-    return { success: false, status: "not_found" };
+    // On a freshly provisioned router the secret may not exist yet. Create it
+    // on the payment-wall profile so suspended customers can still reach the
+    // portal and pay instead of being locked out completely.
+    await execute(subscription.mikrotik_connection_id, "/ppp/secret/add", {
+      name: subscription.pppoe_username,
+      password: subscription.pppoe_password || subscription.pppoe_username,
+      service: "pppoe",
+      profile: PAYMENT_WALL_PROFILE,
+      disabled: "no",
+      comment: buildComment(subscription),
+    });
+    return { success: true, status: "synced", action: "payment_wall_created" };
   }
   await execute(subscription.mikrotik_connection_id, "/ppp/secret/set", {
     numbers: existing[".id"] || existing.name,
